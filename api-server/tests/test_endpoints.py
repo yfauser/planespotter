@@ -377,6 +377,7 @@ class TestConnectivityEndpoint:
             mock_settings.redis_port = 6379
             mock_settings.adsb_sync_host = "planespotter-sync"
             mock_settings.adsb_sync_port = 9090
+            mock_settings.llm_base_url = None
 
             mock_tcp.return_value = {"connected": True, "latency_ms": 1.0, "error": None}
 
@@ -389,7 +390,7 @@ class TestConnectivityEndpoint:
         assert response.status_code == 200
         # Verify the adsb-sync URL used configured host/port
         mock_client.get.assert_called_once_with(
-            "http://planespotter-sync:9090/connectivity", timeout=5.0
+            "http://planespotter-sync:9090/connectivity", timeout=8.0
         )
 
     def test_connectivity_fallback_uses_configured_port(self, client, mock_db_session):
@@ -405,6 +406,7 @@ class TestConnectivityEndpoint:
             mock_settings.redis_port = 7777
             mock_settings.adsb_sync_host = "planespotter-sync"
             mock_settings.adsb_sync_port = 9090
+            mock_settings.llm_base_url = None
 
             mock_tcp.return_value = {"connected": True, "latency_ms": 1.0, "error": None}
 

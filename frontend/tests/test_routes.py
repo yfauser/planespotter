@@ -184,6 +184,12 @@ class TestHealthPage:
         assert "var GRAFANA_URL = '/grafana'" in html
 
 
+def _row(id, source, destination, policy, status):
+    return {"id": id, "source": source, "destination": destination, "port": 5432,
+            "protocol": "TCP", "policy": policy, "status": status, "latency_ms": 1.0,
+            "error": None if status == "connected" else "Connection timed out"}
+
+
 class TestConnectivityPage:
     """Tests for connectivity page."""
 
@@ -193,17 +199,55 @@ class TestConnectivityPage:
         """Test connectivity page renders with data."""
         mock_api_client.get_connectivity.return_value = sample_connectivity_data
 
-        with patch("app.routers.pages.api_client", mock_api_client):
+        with patch("app.routers.pages.api_client", mock_api_client), \
+             patch("app.routers.pages.frontend_probes", AsyncMock(return_value=[])):
             response = client.get("/connectivity")
 
         assert response.status_code == 200
         assert "text/html" in response.headers["content-type"]
+        assert "4 of 4 as intended" in response.text
 
     def test_connectivity_page_no_data(self, client, mock_api_client):
-        """Test connectivity page renders when API returns None."""
+        """Test the frontend's own rows still render, with a warning, when the API is unreachable."""
         mock_api_client.get_connectivity.return_value = None
+        own = [_row("frontend-to-api", "Frontend", "API Server", "allow", "blocked")]
 
-        with patch("app.routers.pages.api_client", mock_api_client):
+        with patch("app.routers.pages.api_client", mock_api_client), \
+             patch("app.routers.pages.frontend_probes", AsyncMock(return_value=own)):
             response = client.get("/connectivity")
 
         assert response.status_code == 200
+        assert "The API server could not be reached" in response.text
+        assert "Broken" in response.text
+
+    def test_each_flow_is_judged_against_its_policy(self, client, mock_api_client):
+        """Test the verdicts: allowed and connected, denied and blocked, denied but open, allowed but blocked."""
+        mock_api_client.get_connectivity.return_value = {
+            "timestamp": "2026-11-24T00:00:00Z",
+            "summary": {},
+            "connections": [
+                _row("api-to-db", "API Server", "PostgreSQL", "allow", "connected"),
+                _row("adsb-to-db", "ADSB-Sync", "PostgreSQL", "deny", "blocked"),
+                _row("adsb-to-model", "ADSB-Sync", "Language model", "deny", "connected"),
+                _row("api-to-model", "API Server", "Language model", "allow", "blocked"),
+            ],
+        }
+
+        with patch("app.routers.pages.api_client", mock_api_client), \
+             patch("app.routers.pages.frontend_probes", AsyncMock(return_value=[])):
+            response = client.get("/connectivity")
+
+        assert "2 of 4 as intended" in response.text
+        assert "1 Broken" in response.text
+        assert "1 Not enforced" in response.text
+        assert "Allowed flows are blocked: the app is broken" in response.text
+
+    def test_the_request_shows_how_it_arrived(self, client, mock_api_client):
+        """Test the page shows the forwarded headers a load balancer or ingress added."""
+        with patch("app.routers.pages.api_client", mock_api_client), \
+             patch("app.routers.pages.frontend_probes", AsyncMock(return_value=[])):
+            response = client.get("/connectivity", headers={
+                "X-Forwarded-For": "10.0.70.9", "X-Forwarded-Proto": "https"})
+
+        assert "X-Forwarded-For <code>10.0.70.9</code>" in response.text
+        assert "X-Forwarded-Proto <code>https</code>" in response.text

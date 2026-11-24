@@ -79,6 +79,11 @@ services:
     environment:
       API_SERVER_URL: http://api-server:8000
       LOG_LEVEL: INFO
+      # Targets for the connectivity page's denied-flow probes only. Compose enforces no policy,
+      # so the page reports these flows as not enforced.
+      DATABASE_HOST: postgres
+      REDIS_HOST: valkey
+      LLM_BASE_URL: http://llm:8080/v1
     depends_on:
       - api-server
 
@@ -93,6 +98,10 @@ services:
       REDIS_TTL: 2100          # 35 minutes - outlasts poll interval
       MAX_BACKOFF: 1800        # Cap backoff at 30 minutes
       LOG_LEVEL: INFO
+      # Targets for the connectivity page's denied-flow probes only. Compose enforces no policy,
+      # so the page reports these flows as not enforced.
+      DATABASE_HOST: postgres
+      LLM_BASE_URL: http://llm:8080/v1
     depends_on:
       valkey:
         condition: service_healthy

@@ -95,6 +95,30 @@ patches:
       - op: add
         path: /spec/ports/-
         value: {name: app, port: 8080, targetPort: 8080}
+  # Targets for the connectivity page's denied-flow probes. The frontend and adsb-sync never use
+  # them; the page shows whether the micro-segmentation policy stops them connecting.
+  - target:
+      kind: Deployment
+      name: frontend
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env
+        value:
+          - {name: DATABASE_HOST, valueFrom: {configMapKeyRef: {name: api-server-config, key: DATABASE_HOST}}}
+          - {name: DATABASE_PORT, valueFrom: {configMapKeyRef: {name: api-server-config, key: DATABASE_PORT}}}
+          - {name: REDIS_HOST, valueFrom: {configMapKeyRef: {name: api-server-config, key: REDIS_HOST}}}
+          - {name: REDIS_PORT, valueFrom: {configMapKeyRef: {name: api-server-config, key: REDIS_PORT}}}
+          - {name: LLM_BASE_URL, valueFrom: {configMapKeyRef: {name: api-server-config, key: LLM_BASE_URL}}}
+  - target:
+      kind: Deployment
+      name: adsb-sync
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env
+        value:
+          - {name: DATABASE_HOST, valueFrom: {configMapKeyRef: {name: api-server-config, key: DATABASE_HOST}}}
+          - {name: DATABASE_PORT, valueFrom: {configMapKeyRef: {name: api-server-config, key: DATABASE_PORT}}}
+          - {name: LLM_BASE_URL, valueFrom: {configMapKeyRef: {name: api-server-config, key: LLM_BASE_URL}}}
   # Anonymous OpenSky access is rate limited, and the upstream 30-second poll exhausts it: the
   # positions then expire and every "flying now" question finds nothing. These are
   # docker-compose's values, chosen for the same reason; a position can be 35 minutes old.

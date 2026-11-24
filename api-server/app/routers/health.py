@@ -2,6 +2,7 @@ import asyncio
 import time
 import socket
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 import httpx
 from fastapi import APIRouter
 from sqlalchemy import text
@@ -180,65 +181,95 @@ def check_tcp_connection(host: str, port: int, timeout: float = 2.0) -> dict:
         }
 
 
+def model_address() -> tuple[str, int, str] | None:
+    """The language model's host, port and protocol, from LLM_BASE_URL; None when it is unset."""
+    if not settings.llm_base_url:
+        return None
+    url = urlsplit(settings.llm_base_url)
+    secure = url.scheme == "https"
+    return url.hostname, url.port or (443 if secure else 80), "HTTPS" if secure else "HTTP"
+
+
+def connection(id: str, source: str, destination: str, port: int, protocol: str, policy: str,
+               result: dict) -> dict:
+    """One row of the connectivity matrix: a flow, the policy for it, and what its probe found."""
+    return {
+        "id": id,
+        "source": source,
+        "destination": destination,
+        "port": port,
+        "protocol": protocol,
+        "policy": policy,
+        "status": "connected" if result["connected"] else "blocked",
+        "latency_ms": result["latency_ms"],
+        "error": result["error"],
+    }
+
+
+def summarise(connections: list[dict]) -> dict:
+    """Counts by outcome. An allowed flow that is blocked breaks the app; a denied flow that
+    connects means the micro-segmentation policy is not enforced. A row without a policy is an
+    allowed flow, as every flow was before policies were reported."""
+    connected = sum(1 for c in connections if c["status"] == "connected")
+    broken = sum(1 for c in connections
+                 if c.get("policy", "allow") == "allow" and c["status"] == "blocked")
+    not_enforced = sum(1 for c in connections
+                       if c.get("policy", "allow") == "deny" and c["status"] == "connected")
+    return {
+        "total": len(connections),
+        "connected": connected,
+        "blocked": len(connections) - connected,
+        "as_intended": len(connections) - broken - not_enforced,
+        "broken": broken,
+        "not_enforced": not_enforced,
+        "status": "unhealthy" if broken else "degraded" if not_enforced else "healthy",
+    }
+
+
 @router.get("/api/v1/connectivity")
 async def connectivity_matrix():
     """
     Test connectivity between services for micro-segmentation demo.
-    Returns status of all service-to-service connections.
+
+    Each flow carries its policy: allow for a connection the app needs, deny for one a
+    micro-segmentation policy should block. The API server needs no internet access, so its
+    OpenSky probe should be blocked.
     """
-    connections = []
+    flows = [
+        ("api-to-db", "PostgreSQL", settings.database_host, settings.database_port, "TCP", "allow"),
+        ("api-to-valkey", "Valkey", settings.redis_host, settings.redis_port, "TCP", "allow"),
+        ("api-to-opensky", "OpenSky Network", "opensky-network.org", 443, "HTTPS", "deny"),
+    ]
+    model = model_address()
+    if model:
+        host, port, protocol = model
+        flows.insert(2, ("api-to-model", "Language model", host, port, protocol, "allow"))
 
-    # API Server -> PostgreSQL
-    db_result = check_tcp_connection(settings.database_host, settings.database_port)
-    connections.append({
-        "id": "api-to-db",
-        "source": "API Server",
-        "destination": "PostgreSQL",
-        "port": settings.database_port,
-        "protocol": "TCP",
-        "status": "connected" if db_result["connected"] else "blocked",
-        "latency_ms": db_result["latency_ms"],
-        "error": db_result["error"],
-    })
+    # Concurrently and off the event loop: a firewall that drops a denied flow, rather than
+    # rejecting it, makes that probe wait out its whole timeout.
+    results = await asyncio.gather(
+        *(asyncio.to_thread(check_tcp_connection, host, port) for _, _, host, port, _, _ in flows)
+    )
+    connections = [
+        connection(id, "API Server", destination, port, protocol, policy, result)
+        for (id, destination, _, port, protocol, policy), result in zip(flows, results)
+    ]
 
-    # API Server -> Valkey
-    valkey_result = check_tcp_connection(settings.redis_host, settings.redis_port)
-    connections.append({
-        "id": "api-to-valkey",
-        "source": "API Server",
-        "destination": "Valkey",
-        "port": settings.redis_port,
-        "protocol": "TCP",
-        "status": "connected" if valkey_result["connected"] else "blocked",
-        "latency_ms": valkey_result["latency_ms"],
-        "error": valkey_result["error"],
-    })
-
-    # Fetch ADSB-Sync's own connectivity tests
+    # Fetch ADSB-Sync's own connectivity tests. It waits up to five seconds for OpenSky.
     try:
         async with httpx.AsyncClient() as client:
-            resp = await client.get(f"http://{settings.adsb_sync_host}:{settings.adsb_sync_port}/connectivity", timeout=5.0)
+            resp = await client.get(f"http://{settings.adsb_sync_host}:{settings.adsb_sync_port}/connectivity", timeout=8.0)
             adsb_connections = resp.json()
     except Exception:
         adsb_connections = [
-            {"id": "adsb-to-valkey", "source": "ADSB-Sync", "destination": "Valkey", "port": settings.redis_port, "protocol": "TCP", "status": "blocked", "latency_ms": 0, "error": "ADSB-Sync unreachable"},
-            {"id": "adsb-to-opensky", "source": "ADSB-Sync", "destination": "OpenSky Network", "port": 443, "protocol": "HTTPS", "status": "blocked", "latency_ms": 0, "error": "ADSB-Sync unreachable"},
+            {"id": "adsb-to-valkey", "source": "ADSB-Sync", "destination": "Valkey", "port": settings.redis_port, "protocol": "TCP", "policy": "allow", "status": "blocked", "latency_ms": 0, "error": "ADSB-Sync unreachable"},
+            {"id": "adsb-to-opensky", "source": "ADSB-Sync", "destination": "OpenSky Network", "port": 443, "protocol": "HTTPS", "policy": "allow", "status": "blocked", "latency_ms": 0, "error": "ADSB-Sync unreachable"},
         ]
 
     connections.extend(adsb_connections)
 
-    # Count stats
-    total = len(connections)
-    connected = sum(1 for c in connections if c["status"] == "connected")
-    blocked = total - connected
-
     return {
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "summary": {
-            "total": total,
-            "connected": connected,
-            "blocked": blocked,
-            "status": "healthy" if blocked == 0 else "degraded" if connected > 0 else "unhealthy"
-        },
-        "connections": connections
+        "summary": summarise(connections),
+        "connections": connections,
     }

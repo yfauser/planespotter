@@ -11,7 +11,7 @@
     <div class="card-body">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
             <div class="lg:col-span-7">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 340" fill="none" style="width: 100%;">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 340" fill="none" style="width: 100%;">
                   <defs>
                     <marker id="ah" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
                       <polygon points="0 0, 8 3, 0 6" fill="var(--ps-text-muted)"/>
@@ -32,6 +32,11 @@
                   <rect x="440" y="30" width="140" height="55" rx="8" fill="transparent" stroke="var(--ps-sky)" stroke-width="2"/>
                   <text x="510" y="55" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="var(--ps-text)">API Server</text>
                   <text x="510" y="70" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="var(--ps-text-muted)">(FastAPI)</text>
+                  <!-- API Server → Language model -->
+                  <line x1="580" y1="57" x2="630" y2="57" stroke="var(--ps-sky)" stroke-width="1.5" marker-end="url(#ah-blue)"/>
+                  <rect x="640" y="30" width="160" height="55" rx="8" fill="transparent" stroke="var(--ps-sky)" stroke-width="2"/>
+                  <text x="720" y="55" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="var(--ps-text)">Language model</text>
+                  <text x="720" y="70" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="var(--ps-text-muted)">OpenAI API</text>
                   <!-- API Server connections down -->
                   <line x1="475" y1="85" x2="175" y2="150" stroke="var(--ps-sky)" stroke-width="1.5" marker-end="url(#ah-blue)"/>
                   <line x1="510" y1="85" x2="370" y2="150" stroke="var(--ps-sky)" stroke-width="1.5" marker-end="url(#ah-blue)"/>
@@ -81,6 +86,10 @@
                         <i class="bi bi-check-circle text-[var(--ps-green)] mr-2"></i>
                         <strong>Data Source:</strong> OpenSky Network API
                     </li>
+                    <li>
+                        <i class="bi bi-check-circle text-[var(--ps-green)] mr-2"></i>
+                        <strong>Language model:</strong> any OpenAI-compatible server
+                    </li>
                 </ul>
             </div>
         </div>
@@ -93,35 +102,42 @@
         <i class="bi bi-lightbulb mr-2"></i>Micro-Segmentation Demo
     </div>
     <div class="card-body">
-        <p>Use this page to demonstrate NSX micro-segmentation capabilities:</p>
+        <p>Each flow is probed from the pod it starts in and judged against its policy: an allowed
+        flow should connect, and a denied flow should be blocked.</p>
         <ol class="list-decimal list-inside space-y-2 mb-0">
             <li>
-                <strong>Baseline:</strong> All connections should show as <span class="badge bg-success">Connected</span>
+                <strong>Baseline:</strong> with no policy in place, allowed flows show <span class="badge bg-success">As intended</span> and denied flows show <span class="badge bg-warning">Not enforced</span>
             </li>
             <li>
-                <strong>Apply Firewall Rule:</strong> Block traffic between API Server and PostgreSQL (TCP 5432)
+                <strong>Apply the micro-segmentation policy:</strong> the denied flows turn <span class="badge bg-success">As intended</span>
             </li>
             <li>
-                <strong>Observe:</strong> Click "Test Connections" to see the blocked connection turn <span class="badge bg-danger">Blocked</span>
+                <strong>Block an allowed flow,</strong> such as API Server to Language model: it shows <span class="badge bg-danger">Broken</span>, and Ask Planespotter stops answering
             </li>
             <li>
-                <strong>Remove Rule:</strong> Remove the firewall rule and test again to restore connectivity
+                <strong>Remove that rule</strong> and test again to restore the flow
             </li>
         </ol>
     </div>
 </div>
 
-{% if connectivity %}
+{% if not api_reached %}
+<div class="alert alert-danger flex items-center mb-4">
+    <i class="bi bi-exclamation-triangle mr-2"></i>
+    The API server could not be reached, so its flows and ADSB-Sync's were not tested.
+</div>
+{% endif %}
+
 <!-- Connection Details Table -->
 <div class="card">
     <div class="card-header">
         <div class="flex flex-col sm:flex-row items-center gap-4 w-full">
             <div class="shrink-0">
-                {% if connectivity.summary.status == 'healthy' %}
+                {% if summary.status == 'healthy' %}
                 <div class="status-card healthy" style="padding: 1rem;">
                     <i class="bi bi-shield-check text-2xl"></i>
                 </div>
-                {% elif connectivity.summary.status == 'degraded' %}
+                {% elif summary.status == 'degraded' %}
                 <div class="status-card degraded" style="padding: 1rem;">
                     <i class="bi bi-shield-exclamation text-2xl"></i>
                 </div>
@@ -133,26 +149,31 @@
             </div>
             <div class="flex-1">
                 <div class="mb-1">
-                    {% if connectivity.summary.blocked == 0 %}
-                    <span class="text-[var(--ps-green)]">All Connections Active</span>
-                    {% elif connectivity.summary.connected > 0 %}
-                    <span class="text-[var(--ps-amber)]">Partial Connectivity</span>
+                    {% if summary.status == 'healthy' %}
+                    <span class="text-[var(--ps-green)]">Every flow behaves as its policy says</span>
+                    {% elif summary.status == 'degraded' %}
+                    <span class="text-[var(--ps-amber)]">Denied flows are open: the policy is not enforced</span>
                     {% else %}
-                    <span class="text-[var(--ps-red)]">Connections Blocked</span>
+                    <span class="text-[var(--ps-red)]">Allowed flows are blocked: the app is broken</span>
                     {% endif %}
                 </div>
                 <p class="text-[var(--ps-text-muted)] mb-0">
-                    <span class="badge bg-success mr-2">{{ connectivity.summary.connected + 2 }} Connected</span>
-                    {% if connectivity.summary.blocked > 0 %}
-                    <span class="badge bg-danger">{{ connectivity.summary.blocked }} Blocked</span>
+                    <span class="badge bg-success mr-2">{{ summary.as_intended }} of {{ summary.total }} as intended</span>
+                    {% if summary.broken > 0 %}
+                    <span class="badge bg-danger mr-2">{{ summary.broken }} Broken</span>
+                    {% endif %}
+                    {% if summary.not_enforced > 0 %}
+                    <span class="badge bg-warning">{{ summary.not_enforced }} Not enforced</span>
                     {% endif %}
                 </p>
             </div>
             <div class="shrink-0 text-right flex items-center gap-3">
+                {% if timestamp %}
                 <div>
                     <small class="text-[var(--ps-text-muted)] block">Last tested</small>
-                    <small>{{ connectivity.timestamp }}</small>
+                    <small>{{ timestamp }}</small>
                 </div>
+                {% endif %}
                 <button onclick="location.reload()" class="btn btn-primary">
                     <i class="bi bi-arrow-clockwise mr-2"></i>Test
                 </button>
@@ -163,78 +184,62 @@
         <table class="table mb-0">
             <thead>
                 <tr>
-                    <th>Status</th>
+                    <th>Verdict</th>
                     <th>Source</th>
                     <th></th>
                     <th>Destination</th>
                     <th>Port</th>
                     <th>Protocol</th>
+                    <th>Policy</th>
+                    <th>Observed</th>
                     <th>Latency</th>
                     <th>Details</th>
                 </tr>
             </thead>
             <tbody>
-                <!-- Browser -> Frontend (implicit) -->
+                <!-- Browser -> Frontend: this request, as it reached the frontend -->
                 <tr>
                     <td>
                         <span class="badge bg-success">
-                            <i class="bi bi-check-circle mr-1"></i>Connected
+                            <i class="bi bi-check-circle mr-1"></i>As intended
                         </span>
                     </td>
-                    <td><i class="bi bi-person mr-2"></i>Browser</td>
+                    <td><i class="bi bi-person mr-2"></i>Your browser</td>
                     <td><i class="bi bi-arrow-right" style="color: var(--ps-green);"></i></td>
                     <td><i class="bi bi-window mr-2"></i>Frontend</td>
                     <td><code>8080</code></td>
                     <td>HTTP</td>
-                    <td><span class="text-[var(--ps-green)]">&lt; 10 ms</span></td>
-                    <td><small class="text-[var(--ps-text-muted)]">Page loaded successfully</small></td>
-                </tr>
-                <!-- Frontend -> API (implicit) -->
-                <tr>
-                    <td>
-                        <span class="badge bg-success">
-                            <i class="bi bi-check-circle mr-1"></i>Connected
-                        </span>
-                    </td>
-                    <td><i class="bi bi-window mr-2"></i>Frontend</td>
-                    <td><i class="bi bi-arrow-right" style="color: var(--ps-green);"></i></td>
-                    <td><i class="bi bi-cpu mr-2"></i>API Server</td>
-                    <td><code>8000</code></td>
-                    <td>HTTP</td>
-                    <td><span class="text-[var(--ps-green)]">&lt; 10 ms</span></td>
-                    <td><small class="text-[var(--ps-text-muted)]">Connectivity data returned</small></td>
-                </tr>
-                <!-- PostgreSQL -> OpenSky (init) -->
-                <tr style="opacity: 0.7;">
-                    <td>
-                        <span class="badge" style="background-color: var(--ps-sky);">
-                            <i class="bi bi-clock-history mr-1"></i>Init
-                        </span>
-                    </td>
-                    <td><i class="bi bi-database mr-2"></i>PostgreSQL</td>
-                    <td><i class="bi bi-arrow-right" style="color: var(--ps-sky);"></i></td>
-                    <td><i class="bi bi-cloud mr-2"></i>OpenSky Network</td>
-                    <td><code>443</code></td>
-                    <td>HTTPS</td>
+                    <td>Allow</td>
+                    <td>Connected</td>
                     <td><span class="text-[var(--ps-text-muted)]">-</span></td>
-                    <td><small class="text-[var(--ps-text-muted)]">Pulls aircraft metadata CSV on init</small></td>
+                    <td>
+                        <small class="text-[var(--ps-text-muted)]">
+                            Arrived from <code>{{ arrival.peer or 'unknown' }}</code>{% if arrival.forwarded_for %}, X-Forwarded-For <code>{{ arrival.forwarded_for }}</code>{% endif %}{% if arrival.forwarded_proto %}, X-Forwarded-Proto <code>{{ arrival.forwarded_proto }}</code>{% endif %}
+                        </small>
+                    </td>
                 </tr>
-                {% for conn in connectivity.connections %}
+                {% for conn in connections %}
                 <tr>
                     <td>
-                        {% if conn.status == 'connected' %}
+                        {% if conn.verdict == 'as intended' %}
                         <span class="badge bg-success">
-                            <i class="bi bi-check-circle mr-1"></i>Connected
+                            <i class="bi bi-check-circle mr-1"></i>As intended
+                        </span>
+                        {% elif conn.verdict == 'not enforced' %}
+                        <span class="badge bg-warning">
+                            <i class="bi bi-exclamation-circle mr-1"></i>Not enforced
                         </span>
                         {% else %}
                         <span class="badge bg-danger">
-                            <i class="bi bi-x-circle mr-1"></i>Blocked
+                            <i class="bi bi-x-circle mr-1"></i>Broken
                         </span>
                         {% endif %}
                     </td>
                     <td>
                         {% if conn.source == 'ADSB-Sync' %}
                         <i class="bi bi-broadcast mr-2"></i>
+                        {% elif conn.source == 'Frontend' %}
+                        <i class="bi bi-window mr-2"></i>
                         {% else %}
                         <i class="bi bi-cpu mr-2"></i>
                         {% endif %}
@@ -248,8 +253,10 @@
                         <i class="bi bi-database mr-2"></i>
                         {% elif conn.destination == 'Valkey' %}
                         <i class="bi bi-lightning-charge mr-2"></i>
-                        {% elif conn.destination == 'ADSB-Sync' %}
-                        <i class="bi bi-broadcast mr-2"></i>
+                        {% elif conn.destination == 'API Server' %}
+                        <i class="bi bi-cpu mr-2"></i>
+                        {% elif conn.destination == 'Language model' %}
+                        <i class="bi bi-stars mr-2"></i>
                         {% else %}
                         <i class="bi bi-cloud mr-2"></i>
                         {% endif %}
@@ -257,16 +264,18 @@
                     </td>
                     <td><code>{{ conn.port }}</code></td>
                     <td>{{ conn.protocol }}</td>
+                    <td>{{ 'Deny' if conn.policy == 'deny' else 'Allow' }}</td>
+                    <td>{{ 'Connected' if conn.status == 'connected' else 'Blocked' }}</td>
                     <td>
                         {% if conn.status == 'connected' %}
                         <span class="text-[var(--ps-green)]">{{ conn.latency_ms }} ms</span>
                         {% else %}
-                        <span class="text-[var(--ps-red)]">-</span>
+                        <span class="text-[var(--ps-text-muted)]">-</span>
                         {% endif %}
                     </td>
                     <td>
                         {% if conn.error %}
-                        <small class="text-[var(--ps-red)]">{{ conn.error }}</small>
+                        <small style="color: var(--ps-{{ 'text-muted' if conn.verdict == 'as intended' else 'red' }});">{{ conn.error }}</small>
                         {% else %}
                         <small class="text-[var(--ps-text-muted)]">OK</small>
                         {% endif %}
@@ -277,13 +286,5 @@
         </table>
     </div>
 </div>
-
-{% else %}
-<!-- Connection Failed -->
-<div class="alert alert-danger flex items-center">
-    <i class="bi bi-exclamation-triangle mr-2"></i>
-    Unable to connect to API server. Please ensure all services are running.
-</div>
-{% endif %}
 
 {% endblock %}

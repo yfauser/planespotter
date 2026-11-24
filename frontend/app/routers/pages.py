@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import httpx
 from fastapi import APIRouter, Request, Query
@@ -5,6 +6,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from app.config import settings
 from app.services.api_client import api_client
+from app.services.connectivity import frontend_probes, summarise, verdict
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -156,12 +158,28 @@ async def health_page(request: Request):
 @router.get("/connectivity", response_class=HTMLResponse)
 async def connectivity_page(request: Request):
     """Network connectivity visualization page for micro-segmentation demo."""
-    connectivity = await api_client.get_connectivity()
+    matrix, own = await asyncio.gather(api_client.get_connectivity(), frontend_probes())
+    connections = own + (matrix["connections"] if matrix else [])
+    for connection in connections:
+        connection["verdict"] = verdict(connection)
+
+    # The request as it reached this pod. Behind a load balancer or ingress controller the peer
+    # is that hop, not the browser; the browser's address survives only in X-Forwarded-For, and
+    # only if every hop adds it.
+    arrival = {
+        "peer": request.client.host if request.client else None,
+        "forwarded_for": request.headers.get("x-forwarded-for"),
+        "forwarded_proto": request.headers.get("x-forwarded-proto"),
+    }
 
     return templates.TemplateResponse(
         request,
         "connectivity.html",
         {
-            "connectivity": connectivity,
+            "connections": connections,
+            "summary": summarise(connections),
+            "api_reached": matrix is not None,
+            "timestamp": matrix["timestamp"] if matrix else None,
+            "arrival": arrival,
         },
     )

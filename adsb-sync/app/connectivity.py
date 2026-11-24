@@ -2,6 +2,8 @@ import json
 import socket
 import time
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 from app.config import settings
@@ -41,37 +43,50 @@ def check_tcp_connection(host: str, port: int, timeout: float = 2.0) -> dict:
         }
 
 
+def model_address() -> tuple[str, int, str] | None:
+    """The language model's host, port and protocol, from LLM_BASE_URL; None when it is unset."""
+    if not settings.llm_base_url:
+        return None
+    url = urlsplit(settings.llm_base_url)
+    secure = url.scheme == "https"
+    return url.hostname, url.port or (443 if secure else 80), "HTTPS" if secure else "HTTP"
+
+
+def probe(id: str, destination: str, host: str, port: int, protocol: str, policy: str,
+          timeout: float = 2.0) -> dict:
+    """Probe one flow from ADSB-Sync and report it with the policy for it."""
+    result = check_tcp_connection(host, port, timeout=timeout)
+    return {
+        "id": id,
+        "source": "ADSB-Sync",
+        "destination": destination,
+        "port": port,
+        "protocol": protocol,
+        "policy": policy,
+        "status": "connected" if result["connected"] else "blocked",
+        "latency_ms": result["latency_ms"],
+        "error": result["error"],
+    }
+
+
 def get_connectivity():
-    """Test ADSB-Sync's outbound connections and return results."""
-    connections = []
+    """Test ADSB-Sync's outbound connections: the two it needs, and the ones policy denies it."""
+    flows = [
+        ("adsb-to-valkey", "Valkey", settings.redis_host, settings.redis_port, "TCP", "allow", 2.0),
+        ("adsb-to-opensky", "OpenSky Network", "opensky-network.org", 443, "HTTPS", "allow", 5.0),
+    ]
+    if settings.database_host:
+        flows.append(("adsb-to-db", "PostgreSQL", settings.database_host, settings.database_port,
+                      "TCP", "deny", 2.0))
+    model = model_address()
+    if model:
+        host, port, protocol = model
+        flows.append(("adsb-to-model", "Language model", host, port, protocol, "deny", 2.0))
 
-    # ADSB-Sync -> Valkey
-    valkey_result = check_tcp_connection(settings.redis_host, settings.redis_port)
-    connections.append({
-        "id": "adsb-to-valkey",
-        "source": "ADSB-Sync",
-        "destination": "Valkey",
-        "port": settings.redis_port,
-        "protocol": "TCP",
-        "status": "connected" if valkey_result["connected"] else "blocked",
-        "latency_ms": valkey_result["latency_ms"],
-        "error": valkey_result["error"],
-    })
-
-    # ADSB-Sync -> OpenSky Network
-    opensky_result = check_tcp_connection("opensky-network.org", 443, timeout=5.0)
-    connections.append({
-        "id": "adsb-to-opensky",
-        "source": "ADSB-Sync",
-        "destination": "OpenSky Network",
-        "port": 443,
-        "protocol": "HTTPS",
-        "status": "connected" if opensky_result["connected"] else "blocked",
-        "latency_ms": opensky_result["latency_ms"],
-        "error": opensky_result["error"],
-    })
-
-    return connections
+    # Concurrently: a firewall that drops a denied flow makes its probe wait out the timeout, and
+    # in sequence the probes would outlast the API server's request for this list.
+    with ThreadPoolExecutor(max_workers=len(flows)) as pool:
+        return list(pool.map(lambda flow: probe(*flow), flows))
 
 
 class CustomHandler(BaseHTTPRequestHandler):
