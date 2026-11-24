@@ -1,0 +1,53 @@
+# The app's own allow rules, in Antrea's Application tier. They only allow: what denies every
+# other flow is the namespace's default-deny policy, written in NSX, which must sit in the
+# Baseline tier so that Antrea evaluates these rules before it.
+#
+# adsb-sync calls OpenSky's API by name, at addresses that are OpenSky's to change, so its rule
+# matches the name. NSX cannot write that rule: its Antrea groups match namespaces, pods,
+# services and IP addresses, not domain names.
+apiVersion: crd.antrea.io/v1beta1
+kind: NetworkPolicy
+metadata:
+  name: adsb-sync-to-opensky
+spec:
+  tier: application
+  priority: 10
+  appliedTo:
+    - podSelector:
+        matchLabels:
+          app: adsb-sync
+  egress:
+    - name: opensky-api
+      action: Allow
+      to:
+        - fqdn: opensky-network.org
+      ports:
+        - protocol: TCP
+          port: 443
+---
+# Every pod finds its peers by name, and Antrea learns the addresses behind a domain-name rule
+# from the DNS answers it sees, so DNS stays open ahead of any default deny.
+apiVersion: crd.antrea.io/v1beta1
+kind: NetworkPolicy
+metadata:
+  name: dns
+spec:
+  tier: application
+  priority: 5
+  appliedTo:
+    - podSelector: {}
+  egress:
+    - name: kube-dns
+      action: Allow
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53

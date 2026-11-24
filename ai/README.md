@@ -21,6 +21,8 @@ URL, so the same images run against docker-compose's Postgres and llama.cpp on a
   The cluster needs:
   - Contour, as its ingress controller
   - cert-manager with a ClusterIssuer named `lab-ca` that issues from the lab's CA
+  - the Antrea–NSX adapter, enabled by an `AddonConfig` named `<cluster>-antrea` with
+    `antreaNSX.enable: true` in the Supervisor namespace before the cluster is created
 - Outbound HTTPS from the cluster to `ghcr.io` and `opensky-network.org`.
 - From the cluster's pods, the database's address on port 5432 and the Private AI Services
   address on 443. With DSM's network isolation on, a database admits only its organization's
@@ -107,6 +109,28 @@ address in the lab's DNS, and trust the lab's root CA in the browser.
 
 Before an audience, ask one question first. The first request makes the model read its
 instructions and examples, which takes several times longer than every request after it.
+
+## Show the micro-segmentation
+
+The connectivity page, https://planespotter.apps.lab.dreamfold.dev/connectivity, probes every
+flow from the pod it starts in and judges it against its policy: an allowed flow should
+connect, a denied one should be blocked. Its first row shows how your own request arrived:
+the address of the last hop before the frontend, and the `X-Forwarded-For` and
+`X-Forwarded-Proto` headers the hops added.
+
+The policy is in two parts:
+
+- **The app's allow rules** are Antrea policies in [antrea-policy.yaml](antrea-policy.yaml),
+  in Antrea's Application tier: DNS for every pod, and adsb-sync to OpenSky by name, which NSX
+  cannot express because its Antrea groups do not match domain names.
+- **Everything else** is written in NSX and pushed to the cluster through the Antrea–NSX
+  adapter. Allow what the app needs: frontend to api-server, api-server and adsb-sync to Valkey,
+  api-server and `db-seed` to the database's address, api-server to the model's. Then deny the
+  rest of the namespace in the Baseline tier, which Antrea evaluates after the app's rules.
+
+Browse through the ingress address, not with `kubectl port-forward`: port-forward reaches the
+pod through the Kubernetes API server and the kubelet, so its traffic never crosses the path the
+policy protects.
 
 ## Upgrade
 

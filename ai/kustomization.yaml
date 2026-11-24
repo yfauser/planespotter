@@ -12,6 +12,7 @@ resources:
   - adsb-sync-service.yaml
   - db-seed.yaml
   - ingress.yaml
+  - antrea-policy.yaml
 # Built from each service's Dockerfile on the ai branch, and pinned by digest so the cluster runs
 # exactly the images that were tested. ai/README.md has the build.
 images:
