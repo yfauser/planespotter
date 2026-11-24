@@ -18,6 +18,9 @@ URL, so the same images run against docker-compose's Postgres and llama.cpp on a
 ## What it needs
 
 - A VKS cluster. The app's pods are small; the model runs in Private AI Services, not here.
+  The cluster needs:
+  - Contour, as its ingress controller
+  - cert-manager with a ClusterIssuer named `lab-ca` that issues from the lab's CA
 - Outbound HTTPS from the cluster to `ghcr.io` and `opensky-network.org`.
 - From the cluster's pods, the database's address on port 5432 and the Private AI Services
   address on 443. With DSM's network isolation on, a database admits only its organization's
@@ -97,13 +100,10 @@ kubectl -n planespotter-ai get pods
 
 ## Open it
 
-The lab has no LoadBalancer address to spare, so the frontend is a ClusterIP Service:
-
-```bash
-kubectl -n planespotter-ai port-forward svc/frontend 8080:80
-```
-
-Then browse to http://localhost:8080/search.
+The frontend is published at https://planespotter.apps.lab.dreamfold.dev through the
+cluster's ingress controller, which ends TLS with a certificate from the lab's CA
+([ingress.yaml](ingress.yaml)). Point that name at the ingress controller's LoadBalancer
+address in the lab's DNS, and trust the lab's root CA in the browser.
 
 Before an audience, ask one question first. The first request makes the model read its
 instructions and examples, which takes several times longer than every request after it.

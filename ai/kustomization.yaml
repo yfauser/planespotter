@@ -11,6 +11,7 @@ resources:
   # it; the manifests above give it no Service.
   - adsb-sync-service.yaml
   - db-seed.yaml
+  - ingress.yaml
 # Built from each service's Dockerfile on the ai branch, and pinned by digest so the cluster runs
 # exactly the images that were tested. ai/README.md has the build.
 images:
@@ -76,9 +77,7 @@ patches:
       kind: Secret
       metadata:
         name: api-server-secret
-  # No ingress controller. The frontend stays a ClusterIP Service, reached with kubectl
-  # port-forward: the lab has no LoadBalancer address to spare. The status page checks the
-  # frontend at frontend:8080, docker-compose's port, so the Service offers it beside 80.
+  # The manifests' Ingress is written for ingress-nginx; ingress.yaml replaces it.
   - target:
       kind: Ingress
       name: frontend-ingress
@@ -88,6 +87,8 @@ patches:
       kind: Ingress
       metadata:
         name: frontend-ingress
+  # The status page checks the frontend at frontend:8080, docker-compose's port, so the Service
+  # offers it beside 80.
   - target:
       kind: Service
       name: frontend
