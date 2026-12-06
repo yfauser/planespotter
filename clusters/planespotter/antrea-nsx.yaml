@@ -1,0 +1,18 @@
+# Antrea's NSX integration on planespotter-01. NSX registers the cluster as an
+# Antrea container cluster, and vDefend policy written in NSX reaches it as
+# Antrea ClusterNetworkPolicies, beside the app's own rules in ai/.
+#
+# VKS makes an AddonConfig named <cluster>-antrea for every cluster; this is
+# that object with the value added. The Supervisor handles the NSX side, so no
+# address or credential is set here. Same wave as the cluster, so it comes up
+# with the integration on.
+apiVersion: addons.kubernetes.vmware.com/v1alpha1
+kind: AddonConfig
+metadata:
+  name: planespotter-01-antrea
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  values:
+    antreaNSX:
+      enable: true

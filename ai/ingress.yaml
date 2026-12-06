@@ -8,7 +8,7 @@ metadata:
 spec:
   secretName: frontend-tls
   dnsNames:
-    - planespotter.apps.lab.dreamfold.dev
+    - planespotter.workloads.lab.dreamfold.dev
   issuerRef:
     kind: ClusterIssuer
     name: lab-ca
@@ -21,10 +21,10 @@ spec:
   ingressClassName: contour
   tls:
     - hosts:
-        - planespotter.apps.lab.dreamfold.dev
+        - planespotter.workloads.lab.dreamfold.dev
       secretName: frontend-tls
   rules:
-    - host: planespotter.apps.lab.dreamfold.dev
+    - host: planespotter.workloads.lab.dreamfold.dev
       http:
         paths:
           - path: /

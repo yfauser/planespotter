@@ -102,7 +102,7 @@ kubectl -n planespotter-ai get pods
 
 ## Open it
 
-The frontend is published at https://planespotter.apps.lab.dreamfold.dev through the
+The frontend is published at https://planespotter.workloads.lab.dreamfold.dev through the
 cluster's ingress controller, which ends TLS with a certificate from the lab's CA
 ([ingress.yaml](ingress.yaml)). Point that name at the ingress controller's LoadBalancer
 address in the lab's DNS, and trust the lab's root CA in the browser.
@@ -112,7 +112,7 @@ instructions and examples, which takes several times longer than every request a
 
 ## Show the micro-segmentation
 
-The connectivity page, https://planespotter.apps.lab.dreamfold.dev/connectivity, probes every
+The connectivity page, https://planespotter.workloads.lab.dreamfold.dev/connectivity, probes every
 flow from the pod it starts in and judges it against its policy: an allowed flow should
 connect, a denied one should be blocked. Its first row shows how your own request arrived:
 the address of the last hop before the frontend, and the `X-Forwarded-For` and

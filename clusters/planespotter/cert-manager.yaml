@@ -1,0 +1,20 @@
+# cert-manager on every cluster in this namespace with the label, from the VKS
+# add-on: it issues the frontend's certificate from the lab's CA. The release
+# is the one the lab's shared-services cluster runs, and is pinned, since a
+# ClusterAddon does not move to a newer release by itself.
+apiVersion: addons.kubernetes.vmware.com/v1alpha1
+kind: AddonInstall
+metadata:
+  name: cert-manager
+spec:
+  addonRef:
+    name: cert-manager
+  releaseFilter:
+    ref:
+      name: cert-manager.kubernetes.vmware.com.1.21.3-vmware.1-vks.1
+  crossNamespaceSelection: Blocked
+  stopMatchingBehavior: Delete
+  clusters:
+    - selector:
+        matchLabels:
+          addons.kubernetes.vmware.com/cert-manager: enabled

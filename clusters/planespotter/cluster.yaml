@@ -1,0 +1,47 @@
+# Planespotter's VKS cluster. The lab's Argo CD Service instance applies this
+# directory into Planespotter's Supervisor namespace, which dda-vcf registers
+# as its destination, so nothing here names a namespace.
+#
+# The class, Kubernetes release, overlays and storage class are those of the
+# lab's shared-services cluster. A newer release is a change to this file.
+apiVersion: cluster.x-k8s.io/v1beta2
+kind: Cluster
+metadata:
+  name: planespotter-01
+  labels:
+    # cert-manager.yaml installs cert-manager on clusters with this label.
+    addons.kubernetes.vmware.com/cert-manager: enabled
+spec:
+  clusterNetwork:
+    serviceDomain: cluster.local
+    pods:
+      cidrBlocks:
+        - 192.168.128.0/18
+    services:
+      cidrBlocks:
+        - 10.112.0.0/16
+  topology:
+    classRef:
+      name: builtin-generic-v3.8.0
+      namespace: vmware-system-vks-public
+    version: v1.37.2+vmware.3
+    # Set on the control plane and on every pool: one left without it takes
+    # the class's default OS.
+    controlPlane:
+      replicas: 1
+      metadata:
+        annotations:
+          run.tanzu.vmware.com/resolve-os-image: os-name=ubuntu,os-version=24.04
+    workers:
+      machineDeployments:
+        - class: node-pool
+          name: node-pool-1
+          replicas: 2
+          metadata:
+            annotations:
+              run.tanzu.vmware.com/resolve-os-image: os-name=ubuntu,os-version=24.04
+    variables:
+      - name: vmClass
+        value: best-effort-medium
+      - name: storageClass
+        value: lab-wld-cl01-optimal-datastore-default-policy-autoraid
