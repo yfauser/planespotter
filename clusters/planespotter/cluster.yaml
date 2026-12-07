@@ -47,3 +47,15 @@ spec:
         value: best-effort-medium
       - name: storageClass
         value: lab-wld-cl01-optimal-datastore-default-policy-autoraid
+      # The nodes trust the lab's root CA, so they pull through the lab's Harbor,
+      # whose certificate it signed. The CA is each build's own, so the lab's
+      # bootstrap writes the Secret, with the PEM base64-encoded inside the
+      # Secret's own encoding.
+      - name: osConfiguration
+        value:
+          trust:
+            additionalTrustedCAs:
+              - caCert:
+                  secretRef:
+                    name: planespotter-01-user-trusted-ca-secret
+                    key: lab-ca

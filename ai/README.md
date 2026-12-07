@@ -25,7 +25,9 @@ URL, so the same images run against docker-compose's Postgres and llama.cpp on a
   - External Secrets, and the vault-injector add-on VKS installs in every cluster
   - the Antrea–NSX adapter, enabled by an `AddonConfig` named `<cluster>-antrea` with
     `antreaNSX.enable: true` in the Supervisor namespace before the cluster is created
-- Outbound HTTPS from the cluster to `ghcr.io` and `opensky-network.org`.
+- The lab's Harbor, whose proxy-cache project `ghcr-proxy` fetches the private images from
+  `ghcr.io` with a GitHub token, and nodes that trust the lab's root CA, which signed Harbor's
+  certificate. Outbound HTTPS from the cluster to `opensky-network.org`.
 - From the cluster's pods, the database's address on port 5432 and the Private AI Services
   address on 443. With DSM's network isolation on, a database admits only its organization's
   SNAT address and DSM's own, so any other source needs an Extra Clients entry.
@@ -59,8 +61,9 @@ done
 
 Put the four digests in [kustomization.yaml](kustomization.yaml): the overlay pins each image by
 digest, so the cluster runs what was built and tested rather than whatever `:latest` is when a
-pod starts. Make the four packages public on GitHub, and the cluster pulls them without a
-registry Secret.
+pod starts. The packages stay private: the cluster pulls them through the lab's Harbor, at the
+names in `kustomization.yaml`, and Harbor fetches them from `ghcr.io` with a token that may read
+packages.
 
 ## How the database reaches the app
 

@@ -16,20 +16,22 @@ resources:
   - ingress.yaml
   - antrea-policy.yaml
 # Built from each service's Dockerfile on the vcf branch, and pinned by digest so the cluster runs
-# exactly the images that were tested. ai/README.md has the build.
+# exactly the images that were tested. ai/README.md has the build. The packages on ghcr.io are
+# private: the cluster pulls them through the lab Harbor's proxy-cache project ghcr-proxy, which
+# holds a GitHub token, so the cluster needs no pull Secret.
 images:
   - name: planespotter-api
-    newName: ghcr.io/darrylcauldwell/planespotter-ai/api-server
+    newName: harbor.apps.lab.dreamfold.dev/ghcr-proxy/darrylcauldwell/planespotter-ai/api-server
     digest: sha256:4d1759157d98a43a3a253ce0f116406cdb69c7f5db19c361953f385a140a4c9a
   - name: planespotter-frontend
-    newName: ghcr.io/darrylcauldwell/planespotter-ai/frontend
+    newName: harbor.apps.lab.dreamfold.dev/ghcr-proxy/darrylcauldwell/planespotter-ai/frontend
     digest: sha256:3e02a33209d8c56fdcb7aae58c248f9d020b40c9e2e3fc814ddfcaeaf9ff05e8
   - name: planespotter-adsb-sync
-    newName: ghcr.io/darrylcauldwell/planespotter-ai/adsb-sync
+    newName: harbor.apps.lab.dreamfold.dev/ghcr-proxy/darrylcauldwell/planespotter-ai/adsb-sync
     digest: sha256:e253e04eb393f9e9849081621465ba59a032454deb5e844d830e5ec226550d59
   # Postgres with the aircraft data and its import script; here only the seed job runs it.
   - name: planespotter-db
-    newName: ghcr.io/darrylcauldwell/planespotter-ai/db-install
+    newName: harbor.apps.lab.dreamfold.dev/ghcr-proxy/darrylcauldwell/planespotter-ai/db-install
     digest: sha256:a1803d1d5a243052036ec221df6722bfe6e49e696d3c5a42a370b5f0b43f9eab
 patches:
   - path: services.yaml
