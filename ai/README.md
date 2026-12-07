@@ -29,7 +29,9 @@ URL, so the same images run against docker-compose's Postgres and llama.cpp on a
   SNAT address and DSM's own, so any other source needs an Extra Clients entry.
 - In a Supervisor namespace, through VCF Automation's Cloud Consumption Interface:
   - a DSM `PostgresCluster` at version 17 with `databaseName: planespotter`, keeping the
-    default admin user, `pgadmin`
+    default admin user, `pgadmin`: [../clusters/planespotter/postgres.yaml](../clusters/planespotter/postgres.yaml),
+    which Argo CD applies with the cluster. Its infrastructure policy and storage policy are
+    the platform's to patch in, since each build names them
   - a Private AI Services `ModelEndpoint` with engine `LlamaCPP` and routing name `qwen3-4b`,
     serving the Qwen3 4B GGUF that docker-compose fetches (`ai/qwen3` at the digest in
     `docker-compose.yaml`) after `vcf pais models push` has put it in the model gallery. Give

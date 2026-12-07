@@ -1,0 +1,10 @@
+# Planespotter's estate in its Supervisor namespace: its VKS cluster, the
+# cluster's add-ons and its database. Kustomize, so the lab's bootstrap can
+# patch in what each build names differently without a commit here.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - cluster.yaml
+  - antrea-nsx.yaml
+  - cert-manager.yaml
+  - postgres.yaml

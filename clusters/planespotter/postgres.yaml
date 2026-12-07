@@ -1,0 +1,26 @@
+# Planespotter's PostgreSQL database, from Data Services Manager (DSM). DSM
+# reports its address in status.connection and writes the Secret
+# pg-planespotter beside it, with the keys password and ca.crt. The seed Job
+# and the api-server connect to databaseName planespotter as pgadmin, with
+# sslmode=verify-ca.
+apiVersion: databases.dataservices.vmware.com/v1alpha1
+kind: PostgresCluster
+metadata:
+  name: planespotter
+spec:
+  version: "17"
+  databaseName: planespotter
+  adminUsername: pgadmin
+  # One node, no replica.
+  replicas: 0
+  # DSM refuses PostgreSQL on a class under 4 CPU.
+  vmClass:
+    name: best-effort-large
+  storageSpace: 20Gi
+  # Each build names these: the infrastructure policy takes the random suffix
+  # of the DSM provider namespace it comes from. The lab's bootstrap patches in
+  # the ones the namespace's data service policy allows, so a value here is
+  # never used.
+  storagePolicyName: set-by-the-platform
+  infrastructurePolicy:
+    name: set-by-the-platform
