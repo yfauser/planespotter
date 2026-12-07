@@ -1,17 +1,17 @@
-# Where the platform services are. DATABASE_HOST and LLM_BASE_URL exist only once Data Services
-# Manager and Private AI Services have provisioned the database and the model endpoint;
-# ai/README.md says where to read each one.
+# Where the platform services are. LLM_BASE_URL exists only once Private AI Services has
+# provisioned the model endpoint; ai/README.md says where to read it.
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: api-server-config
 data:
-  # The PostgresCluster's status.connection.host and .port.
-  DATABASE_HOST: ""
+  # Data Services Manager's database, behind the Service postgres, whose EndpointSlice the
+  # cluster's database-setup Job writes from the PostgresCluster's address.
+  DATABASE_HOST: postgres
   DATABASE_PORT: "5432"
-  # The PostgresCluster's databaseName and adminUsername; pgadmin is DSM's default admin.
+  # The PostgresCluster's databaseName, and the app's own user, which database-setup creates.
   DATABASE_NAME: planespotter
-  DATABASE_USER: pgadmin
+  DATABASE_USER: planespotter
   # https://<Private AI Services address>/api/v1/compatibility/openai/v1
   LLM_BASE_URL: ""
   # The model endpoint's routing name, which Private AI Services routes requests by.

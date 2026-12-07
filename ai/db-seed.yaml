@@ -1,14 +1,22 @@
 # Loads the OpenSky aircraft data into the Data Services Manager database, which starts empty.
 # The image is the Dockerfile-built Postgres, used only for the data file and import script it
 # carries. A second run finds the table full and does nothing.
+#
+# A Sync hook, so every sync runs it afresh: a plain Job that failed, before the database's
+# address or password reached this namespace, would stay failed. Its pod waits for
+# planespotter-db and planespotter-db-ca to exist before it starts.
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: db-seed
   labels:
     app: db-seed
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"
 spec:
-  backoffLimit: 3
+  backoffLimit: 6
   template:
     metadata:
       labels:
@@ -78,8 +86,5 @@ spec:
               readOnly: true
       volumes:
         - name: db-ca
-          secret:
-            secretName: planespotter-db
-            items:
-              - key: ca.crt
-                path: ca.crt
+          configMap:
+            name: planespotter-db-ca

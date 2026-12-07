@@ -1,7 +1,7 @@
-# The api-server's credentials for the platform services. Both Secrets are created in this
-# namespace outside git (ai/README.md): planespotter-db holds the database password and the CA
-# that signed the database's certificate, pais the model endpoint's API token and the CA that
-# signed its certificate.
+# The api-server's credentials for the platform services, none of them in git: planespotter-db
+# holds the database password (external-secrets.yaml), and planespotter-db-ca the CA that signed
+# the database's certificate, which the cluster's database-setup Job writes. The model endpoint's
+# API token is optional: without LLM_BASE_URL the AI features are off and pais need not exist.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -28,32 +28,20 @@ spec:
                   key: password
             - name: DATABASE_SSL_ROOT_CERT
               value: /etc/planespotter/db/ca.crt
+            # No SSL_CERT_FILE for the model endpoint's CA: httpx opens that file whenever the
+            # variable is set, for every client, so a missing pais Secret would break the status
+            # page too.
             - name: LLM_API_KEY
               valueFrom:
                 secretKeyRef:
                   name: pais
                   key: token
-            # httpx then trusts this file instead of its own bundle. The model endpoint is the
-            # api-server's only HTTPS peer, so nothing else loses a CA it needed.
-            - name: SSL_CERT_FILE
-              value: /etc/planespotter/pais/ca.crt
+                  optional: true
           volumeMounts:
             - name: db-ca
               mountPath: /etc/planespotter/db
               readOnly: true
-            - name: pais-ca
-              mountPath: /etc/planespotter/pais
-              readOnly: true
       volumes:
         - name: db-ca
-          secret:
-            secretName: planespotter-db
-            items:
-              - key: ca.crt
-                path: ca.crt
-        - name: pais-ca
-          secret:
-            secretName: pais
-            items:
-              - key: ca.crt
-                path: ca.crt
+          configMap:
+            name: planespotter-db-ca

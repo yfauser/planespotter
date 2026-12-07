@@ -1,6 +1,7 @@
-# HTTPS for the browser. TLS ends at the cluster's ingress controller with a certificate from the
-# lab's CA, and the frontend serves plain HTTP behind it. Only standard Ingress fields, so another
-# controller serves the same manifest once ingressClassName names it.
+# HTTPS for the browser. TLS ends at Avi's Service Engine, through the Avi Kubernetes Operator VCF
+# installs in the cluster, with a certificate from the lab's CA, and the frontend serves plain HTTP
+# behind it. Only standard Ingress fields, so another controller serves the same manifest once
+# ingressClassName names it.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -18,7 +19,7 @@ kind: Ingress
 metadata:
   name: frontend
 spec:
-  ingressClassName: contour
+  ingressClassName: avi-lb
   tls:
     - hosts:
         - planespotter.workloads.lab.dreamfold.dev

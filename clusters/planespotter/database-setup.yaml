@@ -1,0 +1,167 @@
+# Readies Planespotter's database for the app on every sync, once Data Services
+# Manager has given it an address:
+# - the app's own user, planespotter, with the password the lab's bootstrap
+#   keeps in the Secret Store as the key-value secret planespotter-01-db. The
+#   app never signs in as DSM's admin, whose password stays in this namespace.
+# - in the cluster's namespace planespotter-ai, which cannot see this
+#   namespace's objects: the EndpointSlice behind the app's Service postgres,
+#   and the ConfigMap planespotter-db-ca with the CA that signed the database's
+#   certificate. Through the kubeconfig Secret VKS creates beside the Cluster.
+#
+# A Sync hook in wave 1, after the database and the cluster in wave 0, so it
+# runs again on every sync and a recreated database or cluster is set up anew.
+# SUPERVISOR_NAMESPACE is a placeholder: the namespace's name is generated, so
+# the bootstrap patches it into the Application that applies this directory.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: database-setup
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: database-setup
+rules:
+  - apiGroups: ["databases.dataservices.vmware.com"]
+    resources: ["postgresclusters"]
+    resourceNames: ["planespotter"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: database-setup
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: database-setup
+subjects:
+  - kind: ServiceAccount
+    name: database-setup
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: database-setup
+data:
+  # Tables are created by the app's seed as planespotter, so it owns them.
+  # PostgreSQL 15 and later leave CREATE on schema public to its owner alone.
+  setup.sql: |
+    \set app_password `cat /vault/secrets/db`
+    SELECT 'CREATE ROLE planespotter LOGIN'
+    WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'planespotter') \gexec
+    ALTER ROLE planespotter PASSWORD :'app_password';
+    GRANT ALL ON DATABASE planespotter TO planespotter;
+    GRANT USAGE, CREATE ON SCHEMA public TO planespotter;
+  # An EndpointSlice, since Kubernetes deprecated Endpoints in 1.33.
+  hand-over.sh: |
+    # DSM took 12 to 15 minutes to create the database; this waits 30.
+    for attempt in $(seq 90); do
+      address=$(kubectl get postgrescluster planespotter -o jsonpath='{.status.connection.host}')
+      [ -n "$address" ] && break
+      sleep 20
+    done
+    [ -n "$address" ] || { echo "planespotter has no address after 30 minutes"; exit 1; }
+    echo "planespotter is at $address"
+    printf '%s' "$address" > /shared/address
+
+    export KUBECONFIG=/cluster/value
+    kubectl create namespace planespotter-ai --dry-run=client -o yaml | kubectl apply -f -
+    kubectl -n planespotter-ai create configmap planespotter-db-ca --from-file=ca.crt=/db/ca.crt \
+      --dry-run=client -o yaml | kubectl apply -f -
+    kubectl apply -f - <<EOF
+    apiVersion: discovery.k8s.io/v1
+    kind: EndpointSlice
+    metadata:
+      name: postgres-dsm
+      namespace: planespotter-ai
+      labels:
+        kubernetes.io/service-name: postgres
+        endpointslice.kubernetes.io/managed-by: database-setup.planespotter
+    addressType: IPv4
+    ports:
+      - name: postgres
+        port: 5432
+        protocol: TCP
+    endpoints:
+      - addresses: ["$address"]
+    EOF
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: database-setup
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  backoffLimit: 4
+  template:
+    metadata:
+      # The Supervisor's vault injector writes the password to /vault/secrets/db
+      # before the containers start. Pre-populate only: no sidecar, so the Job
+      # can finish. Requests 0: a vSphere Pod's requests are reservations, which
+      # this namespace does not hold. The injector's default agent image is on a
+      # registry the lab does not resolve.
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/agent-pre-populate-only: "true"
+        vault.hashicorp.com/agent-requests-cpu: "0"
+        vault.hashicorp.com/agent-requests-mem: "0"
+        vault.hashicorp.com/agent-image: quay.io/openbao/openbao:2.4.4
+        vault.hashicorp.com/role: SUPERVISOR_NAMESPACE
+        vault.hashicorp.com/agent-inject-secret-db: secret/data/SUPERVISOR_NAMESPACE/planespotter-01-db
+        vault.hashicorp.com/agent-inject-template-db: '{{ with secret "secret/data/SUPERVISOR_NAMESPACE/planespotter-01-db" }}{{ .Data.data.password }}{{ end }}'
+    spec:
+      serviceAccountName: database-setup
+      restartPolicy: OnFailure
+      initContainers:
+        # Within one minor release of both the Supervisor and the cluster.
+        - name: hand-over
+          image: alpine/k8s:1.36.7
+          command: ["bash", "-euo", "pipefail", "/scripts/hand-over.sh"]
+          resources:
+            requests: {cpu: "0", memory: "0"}
+            limits: {cpu: 500m, memory: 256Mi}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: shared, mountPath: /shared}
+            - {name: db, mountPath: /db, readOnly: true}
+            - {name: cluster, mountPath: /cluster, readOnly: true}
+      containers:
+        - name: app-user
+          image: postgres:17-alpine
+          command: ["sh", "-c", "exec psql -h \"$(cat /shared/address)\" -v ON_ERROR_STOP=1 -f /scripts/setup.sql"]
+          env:
+            - {name: PGUSER, value: pgadmin}
+            - {name: PGDATABASE, value: planespotter}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: pg-planespotter
+                  key: password
+            # DSM's certificates do not name the address, so verify-ca.
+            - {name: PGSSLMODE, value: verify-ca}
+            - {name: PGSSLROOTCERT, value: /db/ca.crt}
+          resources:
+            requests: {cpu: "0", memory: "0"}
+            limits: {cpu: 500m, memory: 256Mi}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: shared, mountPath: /shared, readOnly: true}
+            - {name: db, mountPath: /db, readOnly: true}
+      volumes:
+        - name: scripts
+          configMap:
+            name: database-setup
+        - name: shared
+          emptyDir: {}
+        - name: db
+          secret:
+            secretName: pg-planespotter
+            items:
+              - {key: ca.crt, path: ca.crt}
+        - name: cluster
+          secret:
+            secretName: planespotter-01-kubeconfig

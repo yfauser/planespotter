@@ -7,4 +7,6 @@ resources:
   - cluster.yaml
   - antrea-nsx.yaml
   - cert-manager.yaml
+  - external-secrets.yaml
   - postgres.yaml
+  - database-setup.yaml

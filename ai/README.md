@@ -8,8 +8,9 @@ runs on processor cores, with no GPU.
 | Piece | Where it runs | What it is |
 |---|---|---|
 | frontend, api-server, adsb-sync, Valkey | this VKS namespace, `planespotter-ai` | the app, from `../kubernetes` |
-| `db-seed.yaml` | this namespace, once | a Job that loads the OpenSky aircraft data into the database |
+| `db-seed.yaml` | this namespace, on every sync | a Job that loads the OpenSky aircraft data into the database once |
 | the database | Data Services Manager | PostgreSQL 17: a `PostgresCluster` in a Supervisor namespace |
+| its password | the Secret Store | the key-value secret `planespotter-01-db`, which External Secrets reads |
 | the model | Private AI Services | Qwen3 4B on the llama.cpp engine: a `ModelEndpoint` in a Supervisor namespace |
 
 Nothing in the application is specific to VCF. The api-server knows a database host and a model
@@ -18,20 +19,24 @@ URL, so the same images run against docker-compose's Postgres and llama.cpp on a
 ## What it needs
 
 - A VKS cluster. The app's pods are small; the model runs in Private AI Services, not here.
-  The cluster needs:
-  - Contour, as its ingress controller
-  - cert-manager with a ClusterIssuer named `lab-ca` that issues from the lab's CA
+  [../clusters/planespotter](../clusters/planespotter) builds it with what it needs:
+  - the Avi Kubernetes Operator, which VCF installs, as its ingress controller (`avi-lb`)
+  - cert-manager, with a ClusterIssuer named `lab-ca` that issues from the lab's CA
+  - External Secrets, and the vault-injector add-on VKS installs in every cluster
   - the Antrea–NSX adapter, enabled by an `AddonConfig` named `<cluster>-antrea` with
     `antreaNSX.enable: true` in the Supervisor namespace before the cluster is created
 - Outbound HTTPS from the cluster to `ghcr.io` and `opensky-network.org`.
 - From the cluster's pods, the database's address on port 5432 and the Private AI Services
   address on 443. With DSM's network isolation on, a database admits only its organization's
   SNAT address and DSM's own, so any other source needs an Extra Clients entry.
-- In a Supervisor namespace, through VCF Automation's Cloud Consumption Interface:
-  - a DSM `PostgresCluster` at version 17 with `databaseName: planespotter`, keeping the
-    default admin user, `pgadmin`: [../clusters/planespotter/postgres.yaml](../clusters/planespotter/postgres.yaml),
-    which Argo CD applies with the cluster. Its infrastructure policy and storage policy are
-    the platform's to patch in, since each build names them
+- In the cluster's Supervisor namespace, through VCF Automation's Cloud Consumption Interface:
+  - a DSM `PostgresCluster` at version 17 with `databaseName: planespotter`:
+    [../clusters/planespotter/postgres.yaml](../clusters/planespotter/postgres.yaml), which Argo
+    CD applies with the cluster. Its infrastructure policy and storage policy are the platform's
+    to patch in, since each build names them
+  - the app user's password in the Secret Store, as the `KeyValueSecret` `planespotter-01-db`
+    with the key `password`. The platform writes it, never Argo CD: the API ignores label
+    selectors, so pruning would delete every key-value secret in the namespace
   - a Private AI Services `ModelEndpoint` with engine `LlamaCPP` and routing name `qwen3-4b`,
     serving the Qwen3 4B GGUF that docker-compose fetches (`ai/qwen3` at the digest in
     `docker-compose.yaml`) after `vcf pais models push` has put it in the model gallery. Give
@@ -57,45 +62,40 @@ digest, so the cluster runs what was built and tested rather than whatever `:lat
 pod starts. Make the four packages public on GitHub, and the cluster pulls them without a
 registry Secret.
 
-## Point it at the services
+## How the database reaches the app
 
-Two values in [services.yaml](services.yaml) exist only once the services are provisioned:
+The app signs in as its own user, `planespotter`, never as DSM's admin, and nothing about the
+database is in git:
 
-- `DATABASE_HOST`: the database's address, from the `PostgresCluster`'s status
-- `LLM_BASE_URL`: `https://<Private AI Services address>/api/v1/compatibility/openai/v1`
+- **Address and CA.** The cluster's Supervisor namespace holds the database; the cluster cannot
+  see it. On every sync of [../clusters/planespotter](../clusters/planespotter), its
+  `database-setup` Job reads the database's address and CA there and writes them into this
+  namespace: the `EndpointSlice` behind the Service `postgres`, and the ConfigMap
+  `planespotter-db-ca`.
+- **The app's user.** The same Job creates `planespotter` as DSM's admin and sets its password
+  from the Secret Store, through the Supervisor's vault injector.
+- **The password, here.** External Secrets reads the same key-value secret into the Secret
+  `planespotter-db` ([secret-store.yaml](secret-store.yaml),
+  [external-secrets.yaml](external-secrets.yaml)).
 
-Fill them in and commit them. The credentials stay out of git.
-
-**From the database.** In the Supervisor namespace that holds it:
-
-```bash
-kubectl get postgrescluster planespotter -o jsonpath='{.status.connection}'   # host, port, passwordRef
-kubectl get secret <passwordRef> -o jsonpath='{.data.password}' | base64 -d > db-password
-kubectl get secret <passwordRef> -o jsonpath='{.data.ca\.crt}' | base64 -d > db-ca.crt
-openssl x509 -in db-ca.crt -noout -ext keyUsage
-```
-
-The last line must print a key usage. Python 3.13 refuses a CA certificate without one, although
+DSM's CA must carry a key usage: Python 3.13 refuses a CA certificate without one, although
 `psql` accepts it, so the seed Job would load the data and the api-server would still fail to
-connect.
+connect. In the Supervisor namespace, `kubectl get secret pg-planespotter -o
+jsonpath='{.data.ca\.crt}' | base64 -d | openssl x509 -noout -ext keyUsage` prints it.
 
-**From Private AI Services.** Put an API token in `pais-token`: a local account's `pais-sc-…`
-token, or a VCF Automation API token. Put the CA certificate that signed the Private AI Services
-address's certificate in `pais-ca.crt`; `openssl s_client -connect <address>:443 -showcerts`
-shows the chain.
+## Point it at the model
+
+The AI features are off until `LLM_BASE_URL` in [services.yaml](services.yaml) is set to
+`https://<Private AI Services address>/api/v1/compatibility/openai/v1`. Put an API token in the
+Secret `pais`, key `token`: a local account's `pais-sc-…` token, or a VCF Automation API token.
+The api-server verifies the model endpoint against its own bundle of public CAs.
 
 ## Deploy
 
-```bash
-kubectl apply -k ai/
-kubectl -n planespotter-ai create secret generic planespotter-db \
-  --from-file=password=db-password --from-file=ca.crt=db-ca.crt
-kubectl -n planespotter-ai create secret generic pais \
-  --from-file=token=pais-token --from-file=ca.crt=pais-ca.crt
-rm db-password pais-token
-```
-
-The api-server and the seed Job wait for their Secrets and start once both exist. Then:
+Argo CD applies this directory to the cluster. `SUPERVISOR_NAMESPACE` in `secret-store.yaml` and
+`external-secrets.yaml` is a placeholder for the generated name of the cluster's Supervisor
+namespace, which the Application patches in. The api-server and the seed Job wait for
+`planespotter-db` and `planespotter-db-ca` and start once both exist. Then:
 
 ```bash
 kubectl -n planespotter-ai logs job/db-seed -f    # "Import complete!" after the data load
@@ -104,10 +104,9 @@ kubectl -n planespotter-ai get pods
 
 ## Open it
 
-The frontend is published at https://planespotter.workloads.lab.dreamfold.dev through the
-cluster's ingress controller, which ends TLS with a certificate from the lab's CA
-([ingress.yaml](ingress.yaml)). Point that name at the ingress controller's LoadBalancer
-address in the lab's DNS, and trust the lab's root CA in the browser.
+The frontend is published at https://planespotter.workloads.lab.dreamfold.dev through Avi,
+which ends TLS with a certificate from the lab's CA ([ingress.yaml](ingress.yaml)). Point that
+name at the Ingress's address in the lab's DNS, and trust the lab's root CA in the browser.
 
 Before an audience, ask one question first. The first request makes the model read its
 instructions and examples, which takes several times longer than every request after it.
@@ -136,11 +135,8 @@ policy protects.
 
 ## Upgrade
 
-Build and push again, put the new digests in `kustomization.yaml`, and apply it:
-
-```bash
-kubectl apply -k ai/
-```
+Build and push again, put the new digests in `kustomization.yaml`, and commit: Argo CD applies
+it.
 
 ## Change the model or where it runs
 
@@ -148,4 +144,4 @@ kubectl apply -k ai/
   routing name. Private AI Services does not let an existing endpoint's fields change, so a new
   llama.cpp argument also means a new endpoint.
 - **Another server.** Set `LLM_BASE_URL` to any OpenAI-compatible endpoint and give the `pais`
-  Secret its token and CA. The application does not change.
+  Secret its token. The application does not change.

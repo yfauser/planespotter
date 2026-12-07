@@ -10,6 +10,8 @@ resources:
   # The api-server's status page checks adsb-sync at adsb-sync:9090, as docker-compose names
   # it; the manifests above give it no Service.
   - adsb-sync-service.yaml
+  - secret-store.yaml
+  - external-secrets.yaml
   - db-seed.yaml
   - ingress.yaml
   - antrea-policy.yaml
@@ -35,7 +37,9 @@ patches:
   - path: api-server.yaml
     target: {kind: Deployment, name: api-server}
   # The database is Data Services Manager's. The manifests' own Postgres goes, with its volume
-  # and settings, and so does api-server-secret: a database password kept in git.
+  # and settings, and so does api-server-secret: a database password kept in git. The Service
+  # postgres stays, without a selector: the cluster's database-setup Job writes the EndpointSlice
+  # behind it.
   - target: {kind: Deployment, name: postgres}
     patch: |-
       $patch: delete
@@ -45,11 +49,8 @@ patches:
         name: postgres
   - target: {kind: Service, name: postgres}
     patch: |-
-      $patch: delete
-      apiVersion: v1
-      kind: Service
-      metadata:
-        name: postgres
+      - op: remove
+        path: /spec/selector
   - target: {kind: PersistentVolumeClaim, name: postgres-pvc}
     patch: |-
       $patch: delete

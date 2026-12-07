@@ -9,8 +9,10 @@ kind: Cluster
 metadata:
   name: planespotter-01
   labels:
-    # cert-manager.yaml installs cert-manager on clusters with this label.
+    # cert-manager.yaml and external-secrets.yaml install their add-ons on
+    # clusters with these labels.
     addons.kubernetes.vmware.com/cert-manager: enabled
+    addons.kubernetes.vmware.com/external-secrets: enabled
 spec:
   clusterNetwork:
     serviceDomain: cluster.local
