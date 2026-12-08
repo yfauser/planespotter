@@ -1,35 +1,7 @@
-# The three steps of a build: clone one commit, build and push one image, and propose the new
-# digests. pipeline.yaml puts them together.
-apiVersion: tekton.dev/v1
-kind: Task
-metadata:
-  name: git-clone
-spec:
-  description: Clone one commit of a public repository.
-  params:
-    - name: url
-      description: HTTPS URL of the repository.
-    - name: revision
-      description: The commit to check out.
-  workspaces:
-    - name: output
-      description: Where the commit is checked out.
-  steps:
-    - name: clone
-      image: alpine/git:2.52.0
-      workingDir: $(workspaces.output.path)
-      env:
-        - name: HOME
-          value: /tmp
-      script: |
-        #!/bin/sh
-        set -eu
-        git init -q .
-        git remote add origin "$(params.url)"
-        git fetch -q --depth 1 origin "$(params.revision)"
-        git checkout -q FETCH_HEAD
-        git log -1 --format='%H %s'
----
+# The two tasks of a build: build and push one image, and propose the new digests. Each fetches
+# the commit into its own scratch volume, so a run claims no volume and its builds can run on any
+# node at once. pipeline.yaml puts them together.
+#
 # BuildKit runs inside the step, started by buildctl-daemonless.sh, and exits with it. It runs
 # privileged, as root: rootless BuildKit needs unprivileged user namespaces, which the clusters'
 # Ubuntu 24.04 nodes restrict. The namespace holds nothing else.
@@ -44,17 +16,20 @@ metadata:
 spec:
   description: Build one image from its Dockerfile with BuildKit, push it, and return its digest.
   params:
+    - name: url
+      description: HTTPS URL of the repository.
+    - name: revision
+      description: The commit to build.
     - name: context
-      description: The service's directory, which holds its Dockerfile, relative to the source workspace.
+      description: The service's directory, which holds its Dockerfile, relative to the repository's root.
     - name: image
       description: The image to push, with its tag.
   results:
     - name: digest
       description: The digest of the image pushed.
-  workspaces:
-    - name: source
-      readOnly: true
   volumes:
+    - name: source
+      emptyDir: {}
     - name: buildkit
       configMap:
         name: buildkit
@@ -65,6 +40,23 @@ spec:
           - key: .dockerconfigjson
             path: config.json
   steps:
+    - name: clone
+      image: alpine/git:2.52.0
+      workingDir: /source
+      env:
+        - name: HOME
+          value: /tmp
+      volumeMounts:
+        - name: source
+          mountPath: /source
+      script: |
+        #!/bin/sh
+        set -eu
+        git init -q .
+        git remote add origin "$(params.url)"
+        git fetch -q --depth 1 origin "$(params.revision)"
+        git checkout -q FETCH_HEAD
+        git log -1 --format='%H %s'
     - name: build
       image: moby/buildkit:v0.33.1
       securityContext:
@@ -82,6 +74,9 @@ spec:
         - name: DOCKER_CONFIG
           value: /etc/harbor-push
       volumeMounts:
+        - name: source
+          mountPath: /source
+          readOnly: true
         - name: buildkit
           mountPath: /etc/buildkit
         - name: harbor-push
@@ -91,7 +86,7 @@ spec:
         set -eu
         cat /etc/ssl/certs/ca-certificates.crt /etc/buildkit/ca.crt > /tmp/ca-bundle.crt
         export SSL_CERT_FILE=/tmp/ca-bundle.crt
-        context="$(workspaces.source.path)/$(params.context)"
+        context="/source/$(params.context)"
         buildctl-daemonless.sh build \
           --frontend dockerfile.v0 \
           --local context="$context" \
@@ -113,6 +108,8 @@ metadata:
 spec:
   description: Pin a build's digests in ai/kustomization.yaml on a branch, and open a pull request for it.
   params:
+    - name: url
+      description: HTTPS URL of the repository.
     - name: repository
       description: The repository on GitHub, as owner/name.
     - name: base
@@ -130,12 +127,33 @@ spec:
   results:
     - name: pull-request
       description: The pull request's address, or none when the file already pins these digests.
-  workspaces:
+  volumes:
     - name: source
+      emptyDir: {}
   steps:
+    - name: clone
+      image: alpine/git:2.52.0
+      workingDir: /source
+      env:
+        - name: HOME
+          value: /tmp
+      volumeMounts:
+        - name: source
+          mountPath: /source
+      script: |
+        #!/bin/sh
+        set -eu
+        git init -q .
+        git remote add origin "$(params.url)"
+        git fetch -q --depth 1 origin "$(params.revision)"
+        git checkout -q FETCH_HEAD
+        git log -1 --format='%H %s'
     - name: propose
       image: alpine/k8s:1.36.7
-      workingDir: $(workspaces.source.path)
+      workingDir: /source
+      volumeMounts:
+        - name: source
+          mountPath: /source
       env:
         - name: HOME
           value: /tmp

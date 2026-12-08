@@ -1,6 +1,6 @@
 # One commit in, four images and a pull request out. Each service builds from the Dockerfile in its
-# own directory. The four builds run side by side after the clone, sharing it through the source
-# workspace, a volume each PipelineRun claims; the pull request waits for all four.
+# own directory. The four builds run side by side, each on its own copy of the commit; the pull
+# request waits for all four.
 apiVersion: tekton.dev/v1
 kind: Pipeline
 metadata:
@@ -22,73 +22,62 @@ spec:
   results:
     - name: pull-request
       value: $(tasks.propose.results.pull-request)
-  workspaces:
-    - name: source
   tasks:
-    - name: clone
+    - name: build-api-server
       taskRef:
-        name: git-clone
+        name: buildkit
       params:
         - name: url
           value: $(params.repo-url)
         - name: revision
           value: $(params.revision)
-      workspaces:
-        - name: output
-          workspace: source
-    - name: build-api-server
-      runAfter: [clone]
-      taskRef:
-        name: buildkit
-      params:
         - name: context
           value: api-server
         - name: image
           value: $(params.registry)/api-server:$(params.tag)
-      workspaces:
-        - name: source
-          workspace: source
     - name: build-frontend
-      runAfter: [clone]
       taskRef:
         name: buildkit
       params:
+        - name: url
+          value: $(params.repo-url)
+        - name: revision
+          value: $(params.revision)
         - name: context
           value: frontend
         - name: image
           value: $(params.registry)/frontend:$(params.tag)
-      workspaces:
-        - name: source
-          workspace: source
     - name: build-adsb-sync
-      runAfter: [clone]
       taskRef:
         name: buildkit
       params:
+        - name: url
+          value: $(params.repo-url)
+        - name: revision
+          value: $(params.revision)
         - name: context
           value: adsb-sync
         - name: image
           value: $(params.registry)/adsb-sync:$(params.tag)
-      workspaces:
-        - name: source
-          workspace: source
     - name: build-db-install
-      runAfter: [clone]
       taskRef:
         name: buildkit
       params:
+        - name: url
+          value: $(params.repo-url)
+        - name: revision
+          value: $(params.revision)
         - name: context
           value: db-install
         - name: image
           value: $(params.registry)/db-install:$(params.tag)
-      workspaces:
-        - name: source
-          workspace: source
     - name: propose
       runAfter: [build-api-server, build-frontend, build-adsb-sync, build-db-install]
       taskRef:
         name: propose
       params:
+        - name: url
+          value: $(params.repo-url)
         - name: repository
           value: $(params.repository)
         - name: base
@@ -107,6 +96,3 @@ spec:
           value: $(tasks.build-adsb-sync.results.digest)
         - name: db-install
           value: $(tasks.build-db-install.results.digest)
-      workspaces:
-        - name: source
-          workspace: source

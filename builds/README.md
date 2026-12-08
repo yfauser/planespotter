@@ -7,9 +7,10 @@ them through a pull request:
    changes a service's directory (`api-server`, `frontend`, `adsb-sync` or `db-install`), it
    starts a PipelineRun named after the commit. GitHub cannot reach the lab, so nothing waits
    for a webhook.
-2. **Build.** The Tekton Pipeline `planespotter-images` clones the commit, builds the four
-   images side by side with BuildKit, each from its own Dockerfile, and pushes them to the lab's
-   Harbor, tagged with the commit.
+2. **Build.** The Tekton Pipeline `planespotter-images` builds the four images side by side with
+   BuildKit, each from its own Dockerfile in its own copy of the commit, and pushes them to the
+   lab's Harbor, tagged with the commit. A run claims no volume, so it needs no storage class
+   and its builds can run on different nodes.
 3. **Propose.** It pins the four digests in [../ai/kustomization.yaml](../ai/kustomization.yaml)
    on a branch `build/<commit>` and opens a pull request for it.
 4. **Deploy.** Merging the pull request is the deploy: Argo CD rolls the app out at those

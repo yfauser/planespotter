@@ -75,14 +75,6 @@ data:
         - {name: registry, value: "$REGISTRY"}
       timeouts:
         pipeline: 1h
-      workspaces:
-        - name: source
-          volumeClaimTemplate:
-            spec:
-              accessModes: [ReadWriteOnce]
-              resources:
-                requests:
-                  storage: 1Gi
     EOF
     fi
     kubectl create configmap build-state --from-literal=commit="$head" --dry-run=client -o yaml | kubectl apply -f -
