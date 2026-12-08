@@ -1,8 +1,10 @@
 FROM node:22-slim AS css-builder
 WORKDIR /build
 COPY package.json postcss.config.js ./
-# The package registry: a build on a network that blocks npm's passes its mirror.
+# The package registry: a build on a network that blocks npm's passes its mirror, and false
+# when npm is not to verify the mirror's certificate.
 ARG NPM_CONFIG_REGISTRY=https://registry.npmjs.org/
+ARG NPM_CONFIG_STRICT_SSL
 RUN npm install
 COPY app/static/css/input.css app/static/css/input.css
 COPY app/templates/ app/templates/

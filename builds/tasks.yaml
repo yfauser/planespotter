@@ -111,6 +111,10 @@ spec:
         [ -z "${PIP_INDEX_URL:-}" ] || set -- "$@" --opt "build-arg:PIP_INDEX_URL=$PIP_INDEX_URL"
         [ -z "${PIP_TRUSTED_HOST:-}" ] || set -- "$@" --opt "build-arg:PIP_TRUSTED_HOST=$PIP_TRUSTED_HOST"
         [ -z "${NPM_CONFIG_REGISTRY:-}" ] || set -- "$@" --opt "build-arg:NPM_CONFIG_REGISTRY=$NPM_CONFIG_REGISTRY"
+        # The trusted host is the mirrors' host whose certificate is not verified, by npm as by pip.
+        npm_host=$(printf '%s' "${NPM_CONFIG_REGISTRY:-}" | sed -n 's#^[a-z]*://\([^/:]*\).*#\1#p')
+        [ -z "$npm_host" ] || [ "$npm_host" != "${PIP_TRUSTED_HOST:-}" ] \
+          || set -- "$@" --opt "build-arg:NPM_CONFIG_STRICT_SSL=false"
         buildctl-daemonless.sh build \
           --frontend dockerfile.v0 \
           --local context="$context" \
