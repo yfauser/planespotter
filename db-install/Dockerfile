@@ -9,6 +9,8 @@ ENV POSTGRES_PASSWORD=postgres
 ENV POSTGRES_DB=postgres
 
 # Install Python and dependencies for data import
+# The package index: a build on a network that blocks PyPI passes its mirror.
+ARG PIP_INDEX_URL=https://pypi.org/simple
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 python3-pip curl && \
     pip3 install --break-system-packages pandas psycopg2-binary && \

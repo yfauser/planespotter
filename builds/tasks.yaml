@@ -73,6 +73,20 @@ spec:
           value: --config /etc/buildkit/buildkitd.toml
         - name: DOCKER_CONFIG
           value: /etc/harbor-push
+        # The lab's package mirrors, when its network blocks PyPI or npm: passed to the
+        # Dockerfiles' build arguments, whose defaults are the public indexes.
+        - name: PIP_INDEX_URL
+          valueFrom:
+            configMapKeyRef:
+              name: build-settings
+              key: pip-index-url
+              optional: true
+        - name: NPM_CONFIG_REGISTRY
+          valueFrom:
+            configMapKeyRef:
+              name: build-settings
+              key: npm-registry
+              optional: true
       volumeMounts:
         - name: source
           mountPath: /source
@@ -87,10 +101,14 @@ spec:
         cat /etc/ssl/certs/ca-certificates.crt /etc/buildkit/ca.crt > /tmp/ca-bundle.crt
         export SSL_CERT_FILE=/tmp/ca-bundle.crt
         context="/source/$(params.context)"
+        set --
+        [ -z "${PIP_INDEX_URL:-}" ] || set -- "$@" --opt "build-arg:PIP_INDEX_URL=$PIP_INDEX_URL"
+        [ -z "${NPM_CONFIG_REGISTRY:-}" ] || set -- "$@" --opt "build-arg:NPM_CONFIG_REGISTRY=$NPM_CONFIG_REGISTRY"
         buildctl-daemonless.sh build \
           --frontend dockerfile.v0 \
           --local context="$context" \
           --local dockerfile="$context" \
+          "$@" \
           --output type=image,name="$(params.image)",push=true \
           --metadata-file /tmp/metadata.json
         digest=$(sed -n 's/.*"containerimage.digest": *"\(sha256:[0-9a-f]*\)".*/\1/p' /tmp/metadata.json | head -n 1)

@@ -1,6 +1,8 @@
 FROM node:22-slim AS css-builder
 WORKDIR /build
 COPY package.json postcss.config.js ./
+# The package registry: a build on a network that blocks npm's passes its mirror.
+ARG NPM_CONFIG_REGISTRY=https://registry.npmjs.org/
 RUN npm install
 COPY app/static/css/input.css app/static/css/input.css
 COPY app/templates/ app/templates/
@@ -16,6 +18,8 @@ LABEL org.opencontainers.image.licenses="MIT"
 WORKDIR /app
 
 COPY requirements.txt .
+# The package index: a build on a network that blocks PyPI passes its mirror.
+ARG PIP_INDEX_URL=https://pypi.org/simple
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app/ ./app/
