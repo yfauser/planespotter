@@ -22,18 +22,18 @@ resources:
 # Secret.
 images:
   - name: planespotter-api
-    newName: harbor.apps.lab.dreamfold.dev/ghcr-proxy/darrylcauldwell/planespotter-ai/api-server
-    digest: sha256:4d1759157d98a43a3a253ce0f116406cdb69c7f5db19c361953f385a140a4c9a
+    newName: harbor.apps.lab.dreamfold.dev/planespotter/api-server
+    digest: sha256:8bfa8928c0c2f3fbb53791957bbad7e3b6e1e2b2ddb9cff94795bcf5f25462fc
   - name: planespotter-frontend
-    newName: harbor.apps.lab.dreamfold.dev/ghcr-proxy/darrylcauldwell/planespotter-ai/frontend
-    digest: sha256:3e02a33209d8c56fdcb7aae58c248f9d020b40c9e2e3fc814ddfcaeaf9ff05e8
+    newName: harbor.apps.lab.dreamfold.dev/planespotter/frontend
+    digest: sha256:152f41bc2f2a0b03850f41665b527fabecd3af20a34ea84fad926b172bf7f972
   - name: planespotter-adsb-sync
-    newName: harbor.apps.lab.dreamfold.dev/ghcr-proxy/darrylcauldwell/planespotter-ai/adsb-sync
-    digest: sha256:e253e04eb393f9e9849081621465ba59a032454deb5e844d830e5ec226550d59
+    newName: harbor.apps.lab.dreamfold.dev/planespotter/adsb-sync
+    digest: sha256:d7b17cfa6b28cd15f3efb524b35ad28dfa1e58e7a8235735a98d5c8d5b2386f3
   # Postgres with the aircraft data and its import script; here only the seed job runs it.
   - name: planespotter-db
-    newName: harbor.apps.lab.dreamfold.dev/ghcr-proxy/darrylcauldwell/planespotter-ai/db-install
-    digest: sha256:a1803d1d5a243052036ec221df6722bfe6e49e696d3c5a42a370b5f0b43f9eab
+    newName: harbor.apps.lab.dreamfold.dev/planespotter/db-install
+    digest: sha256:406fbc688311b3a763b56af5b1a002196c024d9b8676498b03fe8193c56cbefa
 patches:
   - path: services.yaml
     target: {kind: ConfigMap, name: api-server-config}
