@@ -47,6 +47,14 @@ spec:
         value: best-effort-medium
       - name: storageClass
         value: lab-wld-cl01-optimal-datastore-default-policy-autoraid
+      # The cluster's default StorageClass: a claim that names none takes it, where without one
+      # it stays Pending.
+      - name: vsphereOptions
+        value:
+          persistentVolumes:
+            availableStorageClasses:
+              - lab-wld-cl01-optimal-datastore-default-policy-autoraid
+            defaultStorageClass: lab-wld-cl01-optimal-datastore-default-policy-autoraid
       # The nodes trust the lab's root CA, so they pull through the lab's Harbor,
       # whose certificate it signed. The CA is each build's own, so the lab's
       # bootstrap writes the Secret, with the PEM base64-encoded inside the
