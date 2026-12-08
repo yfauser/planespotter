@@ -1,0 +1,196 @@
+# The three steps of a build: clone one commit, build and push one image, and propose the new
+# digests. pipeline.yaml puts them together.
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: git-clone
+spec:
+  description: Clone one commit of a public repository.
+  params:
+    - name: url
+      description: HTTPS URL of the repository.
+    - name: revision
+      description: The commit to check out.
+  workspaces:
+    - name: output
+      description: Where the commit is checked out.
+  steps:
+    - name: clone
+      image: alpine/git:2.52.0
+      workingDir: $(workspaces.output.path)
+      env:
+        - name: HOME
+          value: /tmp
+      script: |
+        #!/bin/sh
+        set -eu
+        git init -q .
+        git remote add origin "$(params.url)"
+        git fetch -q --depth 1 origin "$(params.revision)"
+        git checkout -q FETCH_HEAD
+        git log -1 --format='%H %s'
+---
+# BuildKit runs inside the step, started by buildctl-daemonless.sh, and exits with it. It runs
+# privileged, as root: rootless BuildKit needs unprivileged user namespaces, which the clusters'
+# Ubuntu 24.04 nodes restrict. The namespace holds nothing else.
+#
+# The lab's root CA, which signed Harbor's certificate, is needed twice: buildkitd.toml covers
+# requests to the registry, but not the bearer-token request to Harbor's /service/token, which
+# fails with x509 unless the CA is in SSL_CERT_FILE too.
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: buildkit
+spec:
+  description: Build one image from its Dockerfile with BuildKit, push it, and return its digest.
+  params:
+    - name: context
+      description: The service's directory, which holds its Dockerfile, relative to the source workspace.
+    - name: image
+      description: The image to push, with its tag.
+  results:
+    - name: digest
+      description: The digest of the image pushed.
+  workspaces:
+    - name: source
+      readOnly: true
+  volumes:
+    - name: buildkit
+      configMap:
+        name: buildkit
+    - name: harbor-push
+      secret:
+        secretName: harbor-push
+        items:
+          - key: .dockerconfigjson
+            path: config.json
+  steps:
+    - name: build
+      image: moby/buildkit:v0.33.1
+      securityContext:
+        privileged: true
+      computeResources:
+        requests:
+          cpu: 500m
+          memory: 1Gi
+        limits:
+          cpu: "2"
+          memory: 4Gi
+      env:
+        - name: BUILDKITD_FLAGS
+          value: --config /etc/buildkit/buildkitd.toml
+        - name: DOCKER_CONFIG
+          value: /etc/harbor-push
+      volumeMounts:
+        - name: buildkit
+          mountPath: /etc/buildkit
+        - name: harbor-push
+          mountPath: /etc/harbor-push
+      script: |
+        #!/bin/sh
+        set -eu
+        cat /etc/ssl/certs/ca-certificates.crt /etc/buildkit/ca.crt > /tmp/ca-bundle.crt
+        export SSL_CERT_FILE=/tmp/ca-bundle.crt
+        context="$(workspaces.source.path)/$(params.context)"
+        buildctl-daemonless.sh build \
+          --frontend dockerfile.v0 \
+          --local context="$context" \
+          --local dockerfile="$context" \
+          --output type=image,name="$(params.image)",push=true \
+          --metadata-file /tmp/metadata.json
+        digest=$(sed -n 's/.*"containerimage.digest": *"\(sha256:[0-9a-f]*\)".*/\1/p' /tmp/metadata.json | head -n 1)
+        [ -n "$digest" ] || { echo "BuildKit's metadata names no digest:"; cat /tmp/metadata.json; exit 1; }
+        echo "$(params.image) is $digest"
+        printf '%s' "$digest" > "$(results.digest.path)"
+---
+# Opens the pull request that deploys a build: the four digests in ai/kustomization.yaml, on a
+# branch from the commit that was built. Merging it is the deploy, which Argo CD rolls out. yq
+# changes only the image fields and keeps the file's comments.
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: propose
+spec:
+  description: Pin a build's digests in ai/kustomization.yaml on a branch, and open a pull request for it.
+  params:
+    - name: repository
+      description: The repository on GitHub, as owner/name.
+    - name: base
+      description: The branch the pull request is for.
+    - name: revision
+      description: The commit that was built.
+    - name: registry
+      description: The registry and project the images were pushed to.
+    - name: run
+      description: The PipelineRun, named in the pull request.
+    - name: api-server
+    - name: frontend
+    - name: adsb-sync
+    - name: db-install
+  results:
+    - name: pull-request
+      description: The pull request's address, or none when the file already pins these digests.
+  workspaces:
+    - name: source
+  steps:
+    - name: propose
+      image: alpine/k8s:1.36.7
+      workingDir: $(workspaces.source.path)
+      env:
+        - name: HOME
+          value: /tmp
+        - name: GITHUB_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: github
+              key: token
+        - name: REPOSITORY
+          value: $(params.repository)
+        - name: BASE
+          value: $(params.base)
+        - name: REVISION
+          value: $(params.revision)
+        - name: REGISTRY
+          value: $(params.registry)
+      script: |
+        #!/bin/bash
+        set -euo pipefail
+        kustomization=ai/kustomization.yaml
+        short=${REVISION:0:12}
+        branch=build/$short
+        pin() {
+          yq -i "(.images[] | select(.name == \"$1\")) |= (.newName = \"$REGISTRY/$2\" | .digest = \"$3\")" "$kustomization"
+        }
+        pin planespotter-api api-server "$(params.api-server)"
+        pin planespotter-frontend frontend "$(params.frontend)"
+        pin planespotter-adsb-sync adsb-sync "$(params.adsb-sync)"
+        pin planespotter-db db-install "$(params.db-install)"
+        if git diff --quiet; then
+          echo "$kustomization already pins these digests"
+          printf 'none' > "$(results.pull-request.path)"
+          exit 0
+        fi
+        git diff
+        git -c user.name="Planespotter builds" -c user.email=builds@planespotter.invalid \
+          commit -q -am "chore: images built from $short"
+        # The token reaches git through a credential helper rather than the URL, so no message
+        # git prints can carry it.
+        git -c credential.helper='!f() { echo username=x-access-token; echo "password=$GITHUB_TOKEN"; }; f' \
+          push -q --force "https://github.com/$REPOSITORY.git" "HEAD:refs/heads/$branch"
+
+        github() { curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
+        body="Images built by the lab from $REVISION (PipelineRun \`$(params.run)\`) and pushed to \`$REGISTRY\`. Merging this deploys them: Argo CD rolls Planespotter out at these digests."
+        request=$(jq -n --arg title "Deploy the images built from $short" --arg head "$branch" \
+          --arg base "$BASE" --arg body "$body" '{title: $title, head: $head, base: $base, body: $body}')
+        status=$(github -o /tmp/pull.json -w '%{http_code}' -X POST -d "$request" \
+          "https://api.github.com/repos/$REPOSITORY/pulls")
+        case $status in
+          201) url=$(jq -r .html_url /tmp/pull.json) ;;
+          # One is open for this branch already, from an earlier run of the same commit.
+          422) url=$(github "https://api.github.com/repos/$REPOSITORY/pulls?head=${REPOSITORY%%/*}:$branch&state=open" \
+                 | jq -r '.[0].html_url // empty')
+               [ -n "$url" ] || { echo "GitHub refused the pull request:"; jq . /tmp/pull.json; exit 1; } ;;
+          *) echo "GitHub answered $status:"; jq . /tmp/pull.json; exit 1 ;;
+        esac
+        echo "$url"
+        printf '%s' "$url" > "$(results.pull-request.path)"

@@ -15,10 +15,11 @@ resources:
   - db-seed.yaml
   - ingress.yaml
   - antrea-policy.yaml
-# Built from each service's Dockerfile on the vcf branch, and pinned by digest so the cluster runs
-# exactly the images that were tested. ai/README.md has the build. The packages on ghcr.io are
-# private: the cluster pulls them through the lab Harbor's proxy-cache project ghcr-proxy, which
-# holds a GitHub token, so the cluster needs no pull Secret.
+# Pinned by digest, so the cluster runs exactly the images that were built. The lab builds them
+# (../builds): for each commit that changes a service it builds the images from their
+# Dockerfiles, pushes them to the lab's Harbor and opens a pull request that sets these lines.
+# Merging it is the deploy. Anyone in the lab may pull from Harbor, so the cluster needs no pull
+# Secret.
 images:
   - name: planespotter-api
     newName: harbor.apps.lab.dreamfold.dev/ghcr-proxy/darrylcauldwell/planespotter-ai/api-server

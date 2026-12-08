@@ -1,0 +1,17 @@
+# Planespotter's image builds, on the lab's shared-services cluster: a poller that watches the vcf
+# branch, and the Tekton Pipeline it starts, which builds each service's image from its
+# Dockerfile, pushes it to the lab's Harbor and opens a pull request that pins the new digests in
+# ai/kustomization.yaml. Merging that pull request is the deploy. README.md has the flow.
+#
+# The lab's bootstrap makes what is the lab's rather than Planespotter's, and changes with each
+# build of the lab: this namespace, privileged for BuildKit; the ConfigMap build-settings with the
+# registry to push to; the ConfigMap buildkit with the lab's root CA; and the key-value secrets
+# secret-store.yaml reads.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: planespotter-builds
+resources:
+  - secret-store.yaml
+  - tasks.yaml
+  - pipeline.yaml
+  - poller.yaml

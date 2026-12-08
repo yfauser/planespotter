@@ -1,0 +1,140 @@
+# Starts a build for each commit on the vcf branch that changes a service. A CronJob that polls,
+# since GitHub cannot reach the lab to deliver a webhook. It keeps the last commit it saw in the
+# ConfigMap build-state and names each PipelineRun after its commit, so no commit is built twice.
+# A commit that changes no service, such as the merge of a build's own pull request, is recorded
+# and not built; otherwise every build would propose another.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: poller
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: poller
+rules:
+  - apiGroups: ["tekton.dev"]
+    resources: ["pipelineruns"]
+    verbs: ["get", "create"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: poller
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: poller
+subjects:
+  - kind: ServiceAccount
+    name: poller
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: poller
+data:
+  poll.sh: |
+    head=$(git ls-remote "$REPO_URL" "refs/heads/$BRANCH" | cut -f1)
+    [ -n "$head" ] || { echo "no branch $BRANCH at $REPO_URL"; exit 1; }
+    last=$(kubectl get configmap build-state -o jsonpath='{.data.commit}' --ignore-not-found)
+    [ "$head" != "$last" ] || exit 0
+
+    # The first commit seen is built, so a new lab pushes images of its own. So is one whose
+    # predecessor has left the branch's history, after a force push.
+    changed=all
+    if [ -n "$last" ]; then
+      git clone -q --filter=blob:none --no-checkout --single-branch --branch "$BRANCH" "$REPO_URL" /tmp/repo
+      changed=$(git -C /tmp/repo diff --name-only "$last" "$head" -- $SERVICES 2>/dev/null) || changed=all
+    fi
+
+    tag=${head:0:12}
+    run=planespotter-images-$tag
+    if [ -z "$changed" ]; then
+      echo "$tag changes no service; not built"
+    elif kubectl get pipelinerun "$run" >/dev/null 2>&1; then
+      echo "$run exists"
+    else
+      kubectl create -f - <<EOF
+    apiVersion: tekton.dev/v1
+    kind: PipelineRun
+    metadata:
+      name: $run
+    spec:
+      pipelineRef:
+        name: planespotter-images
+      params:
+        - {name: repo-url, value: "$REPO_URL"}
+        - {name: repository, value: "$REPOSITORY"}
+        - {name: revision, value: "$head"}
+        - {name: tag, value: "$tag"}
+        - {name: base, value: "$BRANCH"}
+        - {name: registry, value: "$REGISTRY"}
+      timeouts:
+        pipeline: 1h
+      workspaces:
+        - name: source
+          volumeClaimTemplate:
+            spec:
+              accessModes: [ReadWriteOnce]
+              resources:
+                requests:
+                  storage: 1Gi
+    EOF
+    fi
+    kubectl create configmap build-state --from-literal=commit="$head" --dry-run=client -o yaml | kubectl apply -f -
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: poller
+spec:
+  schedule: "* * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 240
+      template:
+        spec:
+          serviceAccountName: poller
+          restartPolicy: Never
+          containers:
+            - name: poll
+              image: alpine/k8s:1.36.7
+              command: ["bash", "-euo", "pipefail", "/scripts/poll.sh"]
+              env:
+                - name: REPO_URL
+                  value: https://github.com/darrylcauldwell/planespotter.git
+                - name: REPOSITORY
+                  value: darrylcauldwell/planespotter
+                - name: BRANCH
+                  value: vcf
+                # The directories the images are built from.
+                - name: SERVICES
+                  value: api-server frontend adsb-sync db-install
+                - name: REGISTRY
+                  valueFrom:
+                    configMapKeyRef:
+                      name: build-settings
+                      key: registry
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+          volumes:
+            - name: scripts
+              configMap:
+                name: poller

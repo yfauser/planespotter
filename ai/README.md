@@ -25,9 +25,9 @@ URL, so the same images run against docker-compose's Postgres and llama.cpp on a
   - External Secrets, and the vault-injector add-on VKS installs in every cluster
   - the Antrea–NSX adapter, enabled by an `AddonConfig` named `<cluster>-antrea` with
     `antreaNSX.enable: true` in the Supervisor namespace before the cluster is created
-- The lab's Harbor, whose proxy-cache project `ghcr-proxy` fetches the private images from
-  `ghcr.io` with a GitHub token, and nodes that trust the lab's root CA, which signed Harbor's
-  certificate. Outbound HTTPS from the cluster to `opensky-network.org`.
+- The lab's Harbor, which holds the images [../builds](../builds) builds, and nodes that trust
+  the lab's root CA, which signed Harbor's certificate. Outbound HTTPS from the cluster to
+  `opensky-network.org`.
 - From the cluster's pods, the database's address on port 5432 and the Private AI Services
   address on 443. With DSM's network isolation on, a database admits only its organization's
   SNAT address and DSM's own, so any other source needs an Extra Clients entry.
@@ -47,23 +47,11 @@ URL, so the same images run against docker-compose's Postgres and llama.cpp on a
 
 ## Build the images
 
-Each service builds from its Dockerfile. The lab's nodes are x86, so build for `linux/amd64`:
-
-```bash
-commit=$(git rev-parse --short HEAD)
-for service in api-server frontend adsb-sync db-install; do
-  docker buildx build --platform linux/amd64 --push \
-    -t ghcr.io/darrylcauldwell/planespotter-ai/$service:latest \
-    -t ghcr.io/darrylcauldwell/planespotter-ai/$service:$commit ./$service
-  docker buildx imagetools inspect ghcr.io/darrylcauldwell/planespotter-ai/$service:$commit | grep ^Digest
-done
-```
-
-Put the four digests in [kustomization.yaml](kustomization.yaml): the overlay pins each image by
-digest, so the cluster runs what was built and tested rather than whatever `:latest` is when a
-pod starts. The packages stay private: the cluster pulls them through the lab's Harbor, at the
-names in `kustomization.yaml`, and Harbor fetches them from `ghcr.io` with a token that may read
-packages.
+The lab builds them: [../builds](../builds) watches this branch, and for each commit that changes
+a service it builds the four images from their Dockerfiles, pushes them to the lab's Harbor and
+opens a pull request that pins their digests in [kustomization.yaml](kustomization.yaml). Merging
+the pull request is the deploy. The overlay pins each image by digest, so the cluster runs what
+was built rather than whatever a tag points at when a pod starts.
 
 ## How the database reaches the app
 
@@ -138,8 +126,8 @@ policy protects.
 
 ## Upgrade
 
-Build and push again, put the new digests in `kustomization.yaml`, and commit: Argo CD applies
-it.
+Commit a change to a service. The lab builds it and opens a pull request with the new digests;
+merge it, and Argo CD rolls the app out.
 
 ## Change the model or where it runs
 

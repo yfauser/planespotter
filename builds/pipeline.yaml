@@ -1,0 +1,112 @@
+# One commit in, four images and a pull request out. Each service builds from the Dockerfile in its
+# own directory. The four builds run side by side after the clone, sharing it through the source
+# workspace, a volume each PipelineRun claims; the pull request waits for all four.
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: planespotter-images
+spec:
+  params:
+    - name: repo-url
+      description: HTTPS URL of the repository.
+    - name: repository
+      description: The repository on GitHub, as owner/name.
+    - name: revision
+      description: The commit to build.
+    - name: tag
+      description: Every image's tag, the commit's short name.
+    - name: base
+      description: The branch the commit is on, which the pull request is for.
+    - name: registry
+      description: The registry and project the images are pushed to.
+  results:
+    - name: pull-request
+      value: $(tasks.propose.results.pull-request)
+  workspaces:
+    - name: source
+  tasks:
+    - name: clone
+      taskRef:
+        name: git-clone
+      params:
+        - name: url
+          value: $(params.repo-url)
+        - name: revision
+          value: $(params.revision)
+      workspaces:
+        - name: output
+          workspace: source
+    - name: build-api-server
+      runAfter: [clone]
+      taskRef:
+        name: buildkit
+      params:
+        - name: context
+          value: api-server
+        - name: image
+          value: $(params.registry)/api-server:$(params.tag)
+      workspaces:
+        - name: source
+          workspace: source
+    - name: build-frontend
+      runAfter: [clone]
+      taskRef:
+        name: buildkit
+      params:
+        - name: context
+          value: frontend
+        - name: image
+          value: $(params.registry)/frontend:$(params.tag)
+      workspaces:
+        - name: source
+          workspace: source
+    - name: build-adsb-sync
+      runAfter: [clone]
+      taskRef:
+        name: buildkit
+      params:
+        - name: context
+          value: adsb-sync
+        - name: image
+          value: $(params.registry)/adsb-sync:$(params.tag)
+      workspaces:
+        - name: source
+          workspace: source
+    - name: build-db-install
+      runAfter: [clone]
+      taskRef:
+        name: buildkit
+      params:
+        - name: context
+          value: db-install
+        - name: image
+          value: $(params.registry)/db-install:$(params.tag)
+      workspaces:
+        - name: source
+          workspace: source
+    - name: propose
+      runAfter: [build-api-server, build-frontend, build-adsb-sync, build-db-install]
+      taskRef:
+        name: propose
+      params:
+        - name: repository
+          value: $(params.repository)
+        - name: base
+          value: $(params.base)
+        - name: revision
+          value: $(params.revision)
+        - name: registry
+          value: $(params.registry)
+        - name: run
+          value: $(context.pipelineRun.name)
+        - name: api-server
+          value: $(tasks.build-api-server.results.digest)
+        - name: frontend
+          value: $(tasks.build-frontend.results.digest)
+        - name: adsb-sync
+          value: $(tasks.build-adsb-sync.results.digest)
+        - name: db-install
+          value: $(tasks.build-db-install.results.digest)
+      workspaces:
+        - name: source
+          workspace: source
