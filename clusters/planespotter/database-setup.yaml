@@ -97,6 +97,11 @@ metadata:
     argocd.argoproj.io/sync-wave: "1"
 spec:
   backoffLimit: 4
+  # A hook that never finishes holds Argo CD's sync Running, and no other sync
+  # starts until it ends: the vault agent retries a refused sign-in forever.
+  # Failed at the deadline, the sync fails and Argo CD retries it. 45 minutes
+  # covers a first build, where the hand-over waits up to 30 for the database.
+  activeDeadlineSeconds: 2700
   template:
     metadata:
       # The Supervisor's vault injector writes the password to /vault/secrets/db
