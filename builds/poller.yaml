@@ -1,8 +1,9 @@
-# Starts a build for each commit on the vcf branch that changes a service. A CronJob that polls,
-# since GitHub cannot reach the lab to deliver a webhook. It keeps the last commit it saw in the
+# Starts a build for each commit on the vcf branch that changes a service or this directory, since
+# a change to how the images are built is a reason to build them. A CronJob that polls, since
+# GitHub cannot reach the lab to deliver a webhook. It keeps the last commit it saw in the
 # ConfigMap build-state and names each PipelineRun after its commit, so no commit is built twice.
-# A commit that changes no service, such as the merge of a build's own pull request, is recorded
-# and not built; otherwise every build would propose another.
+# A commit that changes neither, such as the merge of a build's own pull request, is recorded and
+# not built; otherwise every build would propose another.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -48,13 +49,13 @@ data:
     changed=all
     if [ -n "$last" ]; then
       git clone -q --filter=blob:none --no-checkout --single-branch --branch "$BRANCH" "$REPO_URL" /tmp/repo
-      changed=$(git -C /tmp/repo diff --name-only "$last" "$head" -- $SERVICES 2>/dev/null) || changed=all
+      changed=$(git -C /tmp/repo diff --name-only "$last" "$head" -- $SERVICES builds 2>/dev/null) || changed=all
     fi
 
     tag=${head:0:12}
     run=planespotter-images-$tag
     if [ -z "$changed" ]; then
-      echo "$tag changes no service; not built"
+      echo "$tag changes no service and not the build; not built"
     elif kubectl get pipelinerun "$run" >/dev/null 2>&1; then
       echo "$run exists"
     else
