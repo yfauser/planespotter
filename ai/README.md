@@ -110,15 +110,39 @@ connect, a denied one should be blocked. Its first row shows how your own reques
 the address of the last hop before the frontend, and the `X-Forwarded-For` and
 `X-Forwarded-Proto` headers the hops added.
 
-The policy is in two parts:
+The namespace's policy is in three layers, each with one owner, who writes it in their own tool.
+Antrea evaluates the layers in this order, and the first rule that matches a flow decides it:
 
-- **The app's allow rules** are Antrea policies in [antrea-policy.yaml](antrea-policy.yaml),
-  in Antrea's Application tier: DNS for every pod, and adsb-sync to OpenSky by name, which NSX
-  cannot express because its Antrea groups do not match domain names.
-- **Everything else** is written in NSX and pushed to the cluster through the Antrea–NSX
-  adapter. Allow what the app needs: frontend to api-server, api-server and adsb-sync to Valkey,
-  api-server and `db-seed` to the database's address, api-server to the model's. Then deny the
-  rest of the namespace in the Baseline tier, which Antrea evaluates after the app's rules.
+| Layer | Owner | Where it is written | Antrea tier |
+|---|---|---|---|
+| Guardrails | security admin | NSX, as vDefend rules that the Antrea–NSX adapter pushes into the cluster | `nsx-category-application` |
+| The app's rules | developer | [antrea-policy.yaml](antrea-policy.yaml) | `application` |
+| Default deny | platform engineer | [default-deny/](default-deny/) | `baseline` |
+
+- **Guardrails** allow the flows between the app's tiers and out to the services it uses: frontend
+  to api-server, api-server and adsb-sync to Valkey, api-server and `db-seed` to the database's
+  address, and api-server to the model's once the platform knows it. They also admit the load
+  balancer, and only it, to the frontend and to cert-manager's HTTP-01 solver: from the data
+  networks of the Avi Service Engines that serve the cluster, which the platform reads from Avi.
+  They hold allow rules only. NSX's tiers come before every native one, so a deny there would
+  decide flows before the app's rules were reached. They are not in this repository: the platform
+  writes them through NSX's API, for this cluster's Antrea container cluster, with groups that
+  select the app's pods by namespace and label and the database, the model and the load balancer
+  by address.
+- **The app's rules** allow DNS for every pod; adsb-sync to OpenSky by name, which the guardrails
+  cannot express because NSX's Antrea groups match namespaces, pods, services and addresses, not
+  domain names; and the api-server's status checks of adsb-sync and the frontend.
+- **The default deny** drops every other flow into or out of the namespace. It is a kustomize
+  component that this overlay leaves out, and it is off until the app's traffic under the
+  guardrails has been watched. The platform's Argo CD Application switches it on by naming it
+  (`spec.source.kustomize.components: [default-deny]`), which the platform does only when asked
+  and only once the guardrails are in the cluster: applied before them, the deny would stop the
+  flows they allow. Removing the component switches it off again.
+
+A flow between two pods needs an allow on both sides, out of one pod and into the other, since the
+default deny covers both directions. With the deny on, the connectivity page's denied flows, such as
+the frontend to the database or the api-server to OpenSky, are dropped by it, since no layer allows
+them; with it off, they connect, and the page shows them as not enforced.
 
 Browse through the ingress address, not with `kubectl port-forward`: port-forward reaches the
 pod through the Kubernetes API server and the kubelet, so its traffic never crosses the path the

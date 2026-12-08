@@ -1,6 +1,8 @@
-# The app's own allow rules, in Antrea's Application tier. They only allow: what denies every
-# other flow is the namespace's default-deny policy, written in NSX, which must sit in the
-# Baseline tier so that Antrea evaluates these rules before it.
+# The app's own allow rules, in Antrea's application tier: the developer's layer of the
+# namespace's policy. They only allow. The flows between the app's tiers, to its database and
+# model, and from the load balancer are the security admin's guardrails, written in NSX, and what
+# denies every other flow, once it is switched on, is the platform engineer's default deny in the
+# baseline tier (default-deny/), which Antrea evaluates after these rules.
 #
 # adsb-sync calls OpenSky's API by name, at addresses that are OpenSky's to change, so its rule
 # matches the name. NSX cannot write that rule: its Antrea groups match namespaces, pods,
@@ -51,3 +53,67 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
+---
+# The api-server's status page checks the frontend and adsb-sync, and its connectivity page asks
+# adsb-sync for adsb-sync's own probes, on the metrics port.
+apiVersion: crd.antrea.io/v1beta1
+kind: NetworkPolicy
+metadata:
+  name: status-checks
+spec:
+  tier: application
+  priority: 10
+  ingress:
+    - name: api-server-to-adsb-sync
+      action: Allow
+      appliedTo:
+        - podSelector:
+            matchLabels:
+              app: adsb-sync
+      from:
+        - podSelector:
+            matchLabels:
+              app: api-server
+      ports:
+        - protocol: TCP
+          port: 9090
+    - name: api-server-to-frontend
+      action: Allow
+      appliedTo:
+        - podSelector:
+            matchLabels:
+              app: frontend
+      from:
+        - podSelector:
+            matchLabels:
+              app: api-server
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    - name: api-server-to-adsb-sync
+      action: Allow
+      appliedTo:
+        - podSelector:
+            matchLabels:
+              app: api-server
+      to:
+        - podSelector:
+            matchLabels:
+              app: adsb-sync
+      ports:
+        - protocol: TCP
+          port: 9090
+    - name: api-server-to-frontend
+      action: Allow
+      appliedTo:
+        - podSelector:
+            matchLabels:
+              app: api-server
+      to:
+        - podSelector:
+            matchLabels:
+              app: frontend
+      ports:
+        - protocol: TCP
+          port: 8080

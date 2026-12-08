@@ -1,0 +1,23 @@
+# Every flow into or out of the namespace that no other layer allows is dropped, and logged by
+# the Antrea agent on the pod's node. Baseline is the last tier Antrea evaluates, after the
+# security admin's guardrails and the app's own rules, so this decides only what they leave.
+# A node always reaches its own pods, so kubelet probes are not affected.
+apiVersion: crd.antrea.io/v1beta1
+kind: ClusterNetworkPolicy
+metadata:
+  name: planespotter-ai-default-deny
+spec:
+  tier: baseline
+  priority: 10
+  appliedTo:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: planespotter-ai
+  ingress:
+    - name: default-deny-ingress
+      action: Drop
+      enableLogging: true
+  egress:
+    - name: default-deny-egress
+      action: Drop
+      enableLogging: true

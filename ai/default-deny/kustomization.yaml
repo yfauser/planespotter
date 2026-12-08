@@ -1,0 +1,9 @@
+# The platform engineer's default deny for this namespace, as a component the overlay leaves out.
+# It is off until the app's traffic under the guardrails has been watched. The platform's Argo CD
+# Application switches it on by naming it, and only once the security admin's guardrails are in
+# the cluster: applied before them, it would stop the flows they allow. Without the guardrails, as
+# on a cluster with no NSX, the overlay runs with the app's own rules alone.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - default-deny.yaml

@@ -15,6 +15,8 @@ resources:
   - db-seed.yaml
   - ingress.yaml
   - antrea-policy.yaml
+  # Not default-deny/: a component, off until switched on, which the platform's Argo CD
+  # Application then names, once the security admin's guardrails are in the cluster.
 # Pinned by digest, so the cluster runs exactly the images that were built. The lab builds them
 # (../builds): for each commit that changes a service it builds the images from their
 # Dockerfiles, pushes them to the lab's Harbor and opens a pull request that sets these lines.
