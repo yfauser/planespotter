@@ -17,6 +17,9 @@ rules:
   - apiGroups: ["tekton.dev"]
     resources: ["pipelineruns"]
     verbs: ["get", "create"]
+  - apiGroups: ["tekton.dev"]
+    resources: ["pipelines"]
+    verbs: ["get"]
   - apiGroups: [""]
     resources: ["configmaps"]
     verbs: ["get", "create", "patch"]
@@ -43,6 +46,15 @@ data:
     [ -n "$head" ] || { echo "no branch $BRANCH at $REPO_URL"; exit 1; }
     last=$(kubectl get configmap build-state -o jsonpath='{.data.commit}' --ignore-not-found)
     [ "$head" != "$last" ] || exit 0
+
+    # The lab's Argo CD stamps this directory with the commit it applied. Until the pipeline
+    # here is the head's own, a change to the build would be judged and built by the one before
+    # it, so the head waits. Applied without the stamp, the head is judged at once.
+    applied=$(kubectl get pipeline planespotter-images -o jsonpath='{.metadata.annotations.planespotter/revision}' --ignore-not-found)
+    if [ -n "$applied" ] && [ "$applied" != "$head" ]; then
+      echo "${head:0:12} waits for Argo CD to apply it; the pipeline is ${applied:0:12}'s"
+      exit 0
+    fi
 
     # The first commit seen is built, so a new lab pushes images of its own. So is one whose
     # predecessor has left the branch's history, after a force push.
