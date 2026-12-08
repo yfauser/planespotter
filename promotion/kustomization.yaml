@@ -1,0 +1,15 @@
+# Planespotter's promotion through Kargo, on the lab's shared-services cluster: the Project, the
+# Warehouse that makes each build in Harbor into Freight, and the Stage lab, whose promotion opens
+# the pull request that deploys a build. ../builds/README.md has the flow.
+#
+# The lab installs Kargo itself and makes what is the lab's: the key-value secret the GitHub login
+# comes from, and the Application that applies this directory with the Secret Store's mount, role
+# and key patched into secret-store.yaml.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: planespotter
+resources:
+  - project.yaml
+  - secret-store.yaml
+  - warehouse.yaml
+  - stage.yaml

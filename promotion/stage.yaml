@@ -1,0 +1,82 @@
+# The lab, promoted to by hand. A promotion pins the Freight's four digests in
+# ai/kustomization.yaml on a branch from the head of vcf and opens a pull request; merging it is the
+# deploy, which Argo CD rolls out, and the promotion ends with the merge. Kargo watches no Argo CD
+# Application: the lab's Argo CD runs on the Supervisor, outside this cluster.
+#
+# A tag is a commit, which can look like a number, so it appears only inside longer strings: an
+# expression that is a whole field and looks like a number becomes one.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: lab
+spec:
+  requestedFreight:
+    - origin:
+        kind: Warehouse
+        name: planespotter
+      sources:
+        direct: true
+  promotionTemplate:
+    spec:
+      vars:
+        - name: repoURL
+          value: https://github.com/darrylcauldwell/planespotter.git
+        - name: branch
+          value: vcf
+        - name: registry
+          value: harbor.apps.lab.dreamfold.dev/planespotter
+      steps:
+        - uses: git-clone
+          config:
+            repoURL: ${{ vars.repoURL }}
+            checkout:
+              - branch: ${{ vars.branch }}
+                path: ./src
+        - uses: kustomize-set-image
+          config:
+            path: ./src/ai
+            images:
+              - image: planespotter-api
+                newName: ${{ vars.registry }}/api-server
+                digest: ${{ imageFrom(vars.registry + '/api-server').Digest }}
+              - image: planespotter-frontend
+                newName: ${{ vars.registry }}/frontend
+                digest: ${{ imageFrom(vars.registry + '/frontend').Digest }}
+              - image: planespotter-adsb-sync
+                newName: ${{ vars.registry }}/adsb-sync
+                digest: ${{ imageFrom(vars.registry + '/adsb-sync').Digest }}
+              - image: planespotter-db
+                newName: ${{ vars.registry }}/db-install
+                digest: ${{ imageFrom(vars.registry + '/db-install').Digest }}
+        # Skipped when the file already pins these digests, and the steps after it with it.
+        - uses: git-commit
+          as: commit
+          config:
+            path: ./src
+            message: "chore: images built from ${{ imageFrom(vars.registry + '/api-server').Tag }}"
+        - uses: git-push
+          as: push
+          if: ${{ status('commit') != 'Skipped' }}
+          config:
+            path: ./src
+            generateTargetBranch: true
+        - uses: git-open-pr
+          as: open-pr
+          if: ${{ status('commit') != 'Skipped' }}
+          config:
+            repoURL: ${{ vars.repoURL }}
+            provider: github
+            sourceBranch: ${{ outputs.push.branch }}
+            targetBranch: ${{ vars.branch }}
+            title: "Deploy the images built from ${{ imageFrom(vars.registry + '/api-server').Tag }}"
+            description: >-
+              Freight ${{ ctx.targetFreight.name }}, promoted to the Stage ${{ ctx.stage }} by Kargo: the
+              images the lab built from ${{ imageFrom(vars.registry + '/api-server').Tag }} and pushed to
+              ${{ vars.registry }}. Merging this deploys them: Argo CD rolls Planespotter out at these
+              digests.
+        - uses: git-wait-for-pr
+          if: ${{ status('open-pr') != 'Skipped' }}
+          config:
+            repoURL: ${{ vars.repoURL }}
+            provider: github
+            prNumber: ${{ outputs['open-pr'].pr.id }}

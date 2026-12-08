@@ -115,6 +115,10 @@ spec:
         npm_host=$(printf '%s' "${NPM_CONFIG_REGISTRY:-}" | sed -n 's#^[a-z]*://\([^/:]*\).*#\1#p')
         [ -z "$npm_host" ] || [ "$npm_host" != "${PIP_TRUSTED_HOST:-}" ] \
           || set -- "$@" --opt "build-arg:NPM_CONFIG_STRICT_SSL=false"
+        # The build time and the commit, as OCI labels: the lab's Kargo takes the newest build
+        # of each image by the time it records.
+        set -- "$@" --opt "label:org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+          --opt "label:org.opencontainers.image.revision=$(params.revision)"
         buildctl-daemonless.sh build \
           --frontend dockerfile.v0 \
           --local context="$context" \
@@ -130,6 +134,10 @@ spec:
 # Opens the pull request that deploys a build: the four digests in ai/kustomization.yaml, on a
 # branch from the commit that was built. Merging it is the deploy, which Argo CD rolls out. yq
 # changes only the image fields and keeps the file's comments.
+#
+# Where the lab promotes builds through Kargo, Kargo opens that pull request instead (../promotion),
+# and the lab says so in the ConfigMap promotion, which it writes only once Kargo's promotion is in
+# place: until then, and without the ConfigMap, the pipeline opens it.
 apiVersion: tekton.dev/v1
 kind: Task
 metadata:
@@ -155,7 +163,9 @@ spec:
     - name: db-install
   results:
     - name: pull-request
-      description: The pull request's address, or none when the file already pins these digests.
+      description: >-
+        The pull request's address; none when the file already pins these digests, or kargo when
+        Kargo's promotion opens it.
   volumes:
     - name: source
       emptyDir: {}
@@ -199,9 +209,20 @@ spec:
           value: $(params.revision)
         - name: REGISTRY
           value: $(params.registry)
+        - name: PROMOTED_BY
+          valueFrom:
+            configMapKeyRef:
+              name: promotion
+              key: by
+              optional: true
       script: |
         #!/bin/bash
         set -euo pipefail
+        if [ "${PROMOTED_BY:-}" = kargo ]; then
+          echo "Kargo promotes this build: its pull request is opened from the Stage lab"
+          printf 'kargo' > "$(results.pull-request.path)"
+          exit 0
+        fi
         kustomization=ai/kustomization.yaml
         short=${REVISION:0:12}
         branch=build/$short

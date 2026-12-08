@@ -1,0 +1,34 @@
+# Each build becomes Freight: the newest image of each service in the lab's Harbor, once all four
+# carry the same tag, the commit they were built from, so a build that is still pushing makes no
+# Freight of mixed commits. A commit has no order of its own, so the newest is chosen by the build
+# time each image records.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: planespotter
+spec:
+  subscriptions:
+    - image:
+        repoURL: harbor.apps.lab.dreamfold.dev/planespotter/api-server
+        imageSelectionStrategy: NewestBuild
+        allowTagsRegexes: ["^[0-9a-f]{12}$"]
+    - image:
+        repoURL: harbor.apps.lab.dreamfold.dev/planespotter/frontend
+        imageSelectionStrategy: NewestBuild
+        allowTagsRegexes: ["^[0-9a-f]{12}$"]
+    - image:
+        repoURL: harbor.apps.lab.dreamfold.dev/planespotter/adsb-sync
+        imageSelectionStrategy: NewestBuild
+        allowTagsRegexes: ["^[0-9a-f]{12}$"]
+    - image:
+        repoURL: harbor.apps.lab.dreamfold.dev/planespotter/db-install
+        imageSelectionStrategy: NewestBuild
+        allowTagsRegexes: ["^[0-9a-f]{12}$"]
+  freightCreationCriteria:
+    expression: >-
+      imageFrom('harbor.apps.lab.dreamfold.dev/planespotter/api-server').Tag
+      == imageFrom('harbor.apps.lab.dreamfold.dev/planespotter/frontend').Tag
+      && imageFrom('harbor.apps.lab.dreamfold.dev/planespotter/api-server').Tag
+      == imageFrom('harbor.apps.lab.dreamfold.dev/planespotter/adsb-sync').Tag
+      && imageFrom('harbor.apps.lab.dreamfold.dev/planespotter/api-server').Tag
+      == imageFrom('harbor.apps.lab.dreamfold.dev/planespotter/db-install').Tag

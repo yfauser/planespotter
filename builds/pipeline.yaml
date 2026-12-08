@@ -1,6 +1,6 @@
-# One commit in, four images and a pull request out. Each service builds from the Dockerfile in its
-# own directory. The four builds run side by side, each on its own copy of the commit; the pull
-# request waits for all four.
+# One commit in, four images out, and a pull request unless Kargo promotes them. Each service
+# builds from the Dockerfile in its own directory. The four builds run side by side, each on its
+# own copy of the commit; the pull request waits for all four.
 apiVersion: tekton.dev/v1
 kind: Pipeline
 metadata:

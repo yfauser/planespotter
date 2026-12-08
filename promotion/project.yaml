@@ -1,0 +1,17 @@
+# The Kargo Project, and its namespace made beforehand: Kargo adopts a namespace that carries its
+# project label, so the objects below can go into it in the same sync.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: planespotter
+  labels:
+    kargo.akuity.io/project: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: planespotter
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
