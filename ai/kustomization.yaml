@@ -6,147 +6,150 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: planespotter-ai
 resources:
-  - ../kubernetes
-  # The api-server's status page checks adsb-sync at adsb-sync:9090, as docker-compose names
-  # it; the manifests above give it no Service.
-  - adsb-sync-service.yaml
-  - secret-store.yaml
-  - external-secrets.yaml
-  - db-seed.yaml
-  - ingress.yaml
-  - antrea-policy.yaml
-  # Not default-deny/: a component, off until switched on, which the platform's Argo CD
-  # Application then names, once the security admin's guardrails are in the cluster.
+- ../kubernetes
+# The api-server's status page checks adsb-sync at adsb-sync:9090, as docker-compose names
+# it; the manifests above give it no Service.
+- adsb-sync-service.yaml
+- secret-store.yaml
+- external-secrets.yaml
+- db-seed.yaml
+- ingress.yaml
+- antrea-policy.yaml
+# Not default-deny/: a component, off until switched on, which the platform's Argo CD
+# Application then names, once the security admin's guardrails are in the cluster.
 # Pinned by digest, so the cluster runs exactly the images that were built. The lab builds them
 # (../builds): for each commit that changes a service it builds the images from their
-# Dockerfiles, pushes them to the lab's Harbor and opens a pull request that sets these lines.
-# Merging it is the deploy. Anyone in the lab may pull from Harbor, so the cluster needs no pull
-# Secret.
+# Dockerfiles and pushes them to the lab's Harbor, and promoting the build in Kargo
+# (../promotion) opens a pull request that sets these lines. Merging it is the deploy. Anyone in
+# the lab may pull from Harbor, so the cluster needs no pull Secret. planespotter-db is Postgres
+# with the aircraft data and its import script; here only the seed job runs it.
+#
+# This file is laid out as Kargo writes it, its lists unindented and the images sorted by name,
+# with no comment inside the list, which Kargo would move: a promotion then changes only digests.
 images:
-  - name: planespotter-api
-    newName: harbor.apps.lab.dreamfold.dev/planespotter/api-server
-    digest: sha256:8bfa8928c0c2f3fbb53791957bbad7e3b6e1e2b2ddb9cff94795bcf5f25462fc
-  - name: planespotter-frontend
-    newName: harbor.apps.lab.dreamfold.dev/planespotter/frontend
-    digest: sha256:152f41bc2f2a0b03850f41665b527fabecd3af20a34ea84fad926b172bf7f972
-  - name: planespotter-adsb-sync
-    newName: harbor.apps.lab.dreamfold.dev/planespotter/adsb-sync
-    digest: sha256:d7b17cfa6b28cd15f3efb524b35ad28dfa1e58e7a8235735a98d5c8d5b2386f3
-  # Postgres with the aircraft data and its import script; here only the seed job runs it.
-  - name: planespotter-db
-    newName: harbor.apps.lab.dreamfold.dev/planespotter/db-install
-    digest: sha256:406fbc688311b3a763b56af5b1a002196c024d9b8676498b03fe8193c56cbefa
+- name: planespotter-adsb-sync
+  newName: harbor.apps.lab.dreamfold.dev/planespotter/adsb-sync
+  digest: sha256:d7b17cfa6b28cd15f3efb524b35ad28dfa1e58e7a8235735a98d5c8d5b2386f3
+- name: planespotter-api
+  newName: harbor.apps.lab.dreamfold.dev/planespotter/api-server
+  digest: sha256:8bfa8928c0c2f3fbb53791957bbad7e3b6e1e2b2ddb9cff94795bcf5f25462fc
+- name: planespotter-db
+  newName: harbor.apps.lab.dreamfold.dev/planespotter/db-install
+  digest: sha256:406fbc688311b3a763b56af5b1a002196c024d9b8676498b03fe8193c56cbefa
+- name: planespotter-frontend
+  newName: harbor.apps.lab.dreamfold.dev/planespotter/frontend
+  digest: sha256:152f41bc2f2a0b03850f41665b527fabecd3af20a34ea84fad926b172bf7f972
 patches:
-  - path: services.yaml
-    target: {kind: ConfigMap, name: api-server-config}
-  - path: api-server.yaml
-    target: {kind: Deployment, name: api-server}
-  # The database is Data Services Manager's. The manifests' own Postgres goes, with its volume
-  # and settings, and so does api-server-secret: a database password kept in git. The Service
-  # postgres stays, without a selector: the cluster's database-setup Job writes the EndpointSlice
-  # behind it.
-  - target: {kind: Deployment, name: postgres}
-    patch: |-
-      $patch: delete
-      apiVersion: apps/v1
-      kind: Deployment
-      metadata:
-        name: postgres
-  - target: {kind: Service, name: postgres}
-    patch: |-
-      - op: remove
-        path: /spec/selector
-  - target: {kind: PersistentVolumeClaim, name: postgres-pvc}
-    patch: |-
-      $patch: delete
-      apiVersion: v1
-      kind: PersistentVolumeClaim
-      metadata:
-        name: postgres-pvc
-  - target: {kind: ConfigMap, name: postgres-config}
-    patch: |-
-      $patch: delete
-      apiVersion: v1
-      kind: ConfigMap
-      metadata:
-        name: postgres-config
-  - target: {kind: Secret, name: postgres-secret}
-    patch: |-
-      $patch: delete
-      apiVersion: v1
-      kind: Secret
-      metadata:
-        name: postgres-secret
-  - target: {kind: Secret, name: api-server-secret}
-    patch: |-
-      $patch: delete
-      apiVersion: v1
-      kind: Secret
-      metadata:
-        name: api-server-secret
-  # The manifests' Ingress is written for ingress-nginx; ingress.yaml replaces it.
-  - target:
-      kind: Ingress
+- path: services.yaml
+  target: {kind: ConfigMap, name: api-server-config}
+- path: api-server.yaml
+  target: {kind: Deployment, name: api-server}
+# The database is Data Services Manager's. The manifests' own Postgres goes, with its volume
+# and settings, and so does api-server-secret: a database password kept in git. The Service
+# postgres stays, without a selector: the cluster's database-setup Job writes the EndpointSlice
+# behind it.
+- target: {kind: Deployment, name: postgres}
+  patch: |-
+    $patch: delete
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: postgres
+- target: {kind: Service, name: postgres}
+  patch: |-
+    - op: remove
+      path: /spec/selector
+- target: {kind: PersistentVolumeClaim, name: postgres-pvc}
+  patch: |-
+    $patch: delete
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      name: postgres-pvc
+- target: {kind: ConfigMap, name: postgres-config}
+  patch: |-
+    $patch: delete
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: postgres-config
+- target: {kind: Secret, name: postgres-secret}
+  patch: |-
+    $patch: delete
+    apiVersion: v1
+    kind: Secret
+    metadata:
+      name: postgres-secret
+- target: {kind: Secret, name: api-server-secret}
+  patch: |-
+    $patch: delete
+    apiVersion: v1
+    kind: Secret
+    metadata:
+      name: api-server-secret
+# The manifests' Ingress is written for ingress-nginx; ingress.yaml replaces it.
+- target:
+    kind: Ingress
+    name: frontend-ingress
+  patch: |-
+    $patch: delete
+    apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata:
       name: frontend-ingress
-    patch: |-
-      $patch: delete
-      apiVersion: networking.k8s.io/v1
-      kind: Ingress
-      metadata:
-        name: frontend-ingress
-  # The status page checks the frontend at frontend:8080, docker-compose's port, so the Service
-  # offers it beside 80.
-  - target:
-      kind: Service
-      name: frontend
-    patch: |-
-      - op: add
-        path: /spec/ports/-
-        value: {name: app, port: 8080, targetPort: 8080}
-  # Targets for the connectivity page's denied-flow probes. The frontend and adsb-sync never use
-  # them; the page shows whether the micro-segmentation policy stops them connecting.
-  - target:
-      kind: Deployment
-      name: frontend
-    patch: |-
-      - op: add
-        path: /spec/template/spec/containers/0/env
-        value:
-          - {name: DATABASE_HOST, valueFrom: {configMapKeyRef: {name: api-server-config, key: DATABASE_HOST}}}
-          - {name: DATABASE_PORT, valueFrom: {configMapKeyRef: {name: api-server-config, key: DATABASE_PORT}}}
-          - {name: REDIS_HOST, valueFrom: {configMapKeyRef: {name: api-server-config, key: REDIS_HOST}}}
-          - {name: REDIS_PORT, valueFrom: {configMapKeyRef: {name: api-server-config, key: REDIS_PORT}}}
-          - {name: LLM_BASE_URL, valueFrom: {configMapKeyRef: {name: api-server-config, key: LLM_BASE_URL}}}
-  - target:
-      kind: Deployment
-      name: adsb-sync
-    patch: |-
-      - op: add
-        path: /spec/template/spec/containers/0/env
-        value:
-          - {name: DATABASE_HOST, valueFrom: {configMapKeyRef: {name: api-server-config, key: DATABASE_HOST}}}
-          - {name: DATABASE_PORT, valueFrom: {configMapKeyRef: {name: api-server-config, key: DATABASE_PORT}}}
-          - {name: LLM_BASE_URL, valueFrom: {configMapKeyRef: {name: api-server-config, key: LLM_BASE_URL}}}
-  # Anonymous OpenSky access is rate limited, and the upstream 30-second poll exhausts it: the
-  # positions then expire and every "flying now" question finds nothing. These are
-  # docker-compose's values, chosen for the same reason; a position can be 35 minutes old.
-  - target:
-      kind: ConfigMap
-      name: adsb-sync-config
-    patch: |-
-      - op: replace
-        path: /data/POLL_INTERVAL
-        value: "1800"
-      - op: replace
-        path: /data/REDIS_TTL
-        value: "2100"
-      - op: add
-        path: /data/MAX_BACKOFF
-        value: "1800"
-  # The valkey image starts as root, which the "restricted" Pod Security Standard refuses.
-  - target:
-      kind: Namespace
-    patch: |-
-      - op: add
-        path: /metadata/labels/pod-security.kubernetes.io~1enforce
-        value: baseline
+# The status page checks the frontend at frontend:8080, docker-compose's port, so the Service
+# offers it beside 80.
+- target:
+    kind: Service
+    name: frontend
+  patch: |-
+    - op: add
+      path: /spec/ports/-
+      value: {name: app, port: 8080, targetPort: 8080}
+# Targets for the connectivity page's denied-flow probes. The frontend and adsb-sync never use
+# them; the page shows whether the micro-segmentation policy stops them connecting.
+- target:
+    kind: Deployment
+    name: frontend
+  patch: |-
+    - op: add
+      path: /spec/template/spec/containers/0/env
+      value:
+        - {name: DATABASE_HOST, valueFrom: {configMapKeyRef: {name: api-server-config, key: DATABASE_HOST}}}
+        - {name: DATABASE_PORT, valueFrom: {configMapKeyRef: {name: api-server-config, key: DATABASE_PORT}}}
+        - {name: REDIS_HOST, valueFrom: {configMapKeyRef: {name: api-server-config, key: REDIS_HOST}}}
+        - {name: REDIS_PORT, valueFrom: {configMapKeyRef: {name: api-server-config, key: REDIS_PORT}}}
+        - {name: LLM_BASE_URL, valueFrom: {configMapKeyRef: {name: api-server-config, key: LLM_BASE_URL}}}
+- target:
+    kind: Deployment
+    name: adsb-sync
+  patch: |-
+    - op: add
+      path: /spec/template/spec/containers/0/env
+      value:
+        - {name: DATABASE_HOST, valueFrom: {configMapKeyRef: {name: api-server-config, key: DATABASE_HOST}}}
+        - {name: DATABASE_PORT, valueFrom: {configMapKeyRef: {name: api-server-config, key: DATABASE_PORT}}}
+        - {name: LLM_BASE_URL, valueFrom: {configMapKeyRef: {name: api-server-config, key: LLM_BASE_URL}}}
+# Anonymous OpenSky access is rate limited, and the upstream 30-second poll exhausts it: the
+# positions then expire and every "flying now" question finds nothing. These are
+# docker-compose's values, chosen for the same reason; a position can be 35 minutes old.
+- target:
+    kind: ConfigMap
+    name: adsb-sync-config
+  patch: |-
+    - op: replace
+      path: /data/POLL_INTERVAL
+      value: "1800"
+    - op: replace
+      path: /data/REDIS_TTL
+      value: "2100"
+    - op: add
+      path: /data/MAX_BACKOFF
+      value: "1800"
+# The valkey image starts as root, which the "restricted" Pod Security Standard refuses.
+- target:
+    kind: Namespace
+  patch: |-
+    - op: add
+      path: /metadata/labels/pod-security.kubernetes.io~1enforce
+      value: baseline

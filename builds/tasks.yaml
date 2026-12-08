@@ -133,7 +133,8 @@ spec:
 ---
 # Opens the pull request that deploys a build: the four digests in ai/kustomization.yaml, on a
 # branch from the commit that was built. Merging it is the deploy, which Argo CD rolls out. yq
-# changes only the image fields and keeps the file's comments.
+# changes only the image fields and keeps the file's comments; with -c, where the image's yq has
+# it, it also keeps the unindented lists Kargo writes, which yq would otherwise indent.
 #
 # Where the lab promotes builds through Kargo, Kargo opens that pull request instead (../promotion),
 # and the lab says so in the ConfigMap promotion, which it writes only once Kargo's promotion is in
@@ -226,8 +227,10 @@ spec:
         kustomization=ai/kustomization.yaml
         short=${REVISION:0:12}
         branch=build/$short
+        compact=
+        case "$(yq --help)" in *--yaml-compact-seq-indent*) compact=-c ;; esac
         pin() {
-          yq -i "(.images[] | select(.name == \"$1\")) |= (.newName = \"$REGISTRY/$2\" | .digest = \"$3\")" "$kustomization"
+          yq -i $compact "(.images[] | select(.name == \"$1\")) |= (.newName = \"$REGISTRY/$2\" | .digest = \"$3\")" "$kustomization"
         }
         pin planespotter-api api-server "$(params.api-server)"
         pin planespotter-frontend frontend "$(params.frontend)"
