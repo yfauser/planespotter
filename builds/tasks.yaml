@@ -81,6 +81,12 @@ spec:
               name: build-settings
               key: pip-index-url
               optional: true
+        - name: PIP_TRUSTED_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: build-settings
+              key: pip-trusted-host
+              optional: true
         - name: NPM_CONFIG_REGISTRY
           valueFrom:
             configMapKeyRef:
@@ -103,6 +109,7 @@ spec:
         context="/source/$(params.context)"
         set --
         [ -z "${PIP_INDEX_URL:-}" ] || set -- "$@" --opt "build-arg:PIP_INDEX_URL=$PIP_INDEX_URL"
+        [ -z "${PIP_TRUSTED_HOST:-}" ] || set -- "$@" --opt "build-arg:PIP_TRUSTED_HOST=$PIP_TRUSTED_HOST"
         [ -z "${NPM_CONFIG_REGISTRY:-}" ] || set -- "$@" --opt "build-arg:NPM_CONFIG_REGISTRY=$NPM_CONFIG_REGISTRY"
         buildctl-daemonless.sh build \
           --frontend dockerfile.v0 \

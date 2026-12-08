@@ -8,8 +8,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-# The package index: a build on a network that blocks PyPI passes its mirror.
+# The package index: a build on a network that blocks PyPI passes its mirror, and the mirror's
+# host when pip is not to verify its certificate.
 ARG PIP_INDEX_URL=https://pypi.org/simple
+ARG PIP_TRUSTED_HOST
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 # Runtime stage
