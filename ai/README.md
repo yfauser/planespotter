@@ -27,7 +27,8 @@ URL, so the same images run against docker-compose's Postgres and llama.cpp on a
     `antreaNSX.enable: true` in the Supervisor namespace before the cluster is created
 - The lab's Harbor, which holds the images [../builds](../builds) builds, and nodes that trust
   the lab's root CA, which signed Harbor's certificate. Outbound HTTPS from the cluster to
-  `opensky-network.org`.
+  `opensky-network.org`, and, while the model runs here, to Docker Hub's `auth.docker.io`,
+  `registry-1.docker.io` and `production.cloudfront.docker.com`.
 - From the cluster's pods, the database's address on port 5432 and the Private AI Services
   address on 443. With DSM's network isolation on, a database admits only its organization's
   SNAT address and DSM's own, so any other source needs an Extra Clients entry.
@@ -80,15 +81,16 @@ Until Private AI Services can serve it, the model runs in this namespace: llama.
 ([llm.yaml](llm.yaml)), the same server build and Qwen3 4B GGUF as docker-compose, on
 planespotter-01's `llm-pool` node (`best-effort-large`, four cores). `LLM_BASE_URL` in
 [model.env](model.env) points at it, and the first start fetches the 2.5 GB model into the
-volume `llm-models`. The default deny ([default-deny/](default-deny/)) would stop that fetch and the
-app's calls to the model, so it stays off until the guardrails allow the `llm` tier.
+volume `llm-models`. Under the default deny ([default-deny/](default-deny/)), the app's rule
+`llm-to-docker-hub` lets that fetch through, and the guardrails let the api-server, and only it,
+call the model.
 
 To move to a Private AI Services model endpoint, set `LLM_BASE_URL` in `model.env` to
 `https://<Private AI Services address>/api/v1/compatibility/openai/v1` and put an API token in the
 Secret `pais`, key `token`: a local account's `pais-sc-…` token, or a VCF Automation API token.
 The api-server verifies the model endpoint against its own bundle of public CAs. Then take
-`llm.yaml` and its generator out of [kustomization.yaml](kustomization.yaml), and `llm-pool` out
-of the cluster.
+`llm.yaml` and its generator out of [kustomization.yaml](kustomization.yaml), `llm-to-docker-hub`
+out of [antrea-policy.yaml](antrea-policy.yaml), and `llm-pool` out of the cluster.
 
 ## Deploy
 
@@ -130,7 +132,8 @@ Antrea evaluates the layers in this order, and the first rule that matches a flo
 
 - **Guardrails** allow the flows between the app's tiers and out to the services it uses: frontend
   to api-server, api-server and adsb-sync to Valkey, api-server and `db-seed` to the database's
-  address, and api-server to the model's once the platform knows it. They also admit the load
+  address, and api-server to the model: the `llm` pod while the model runs here, a Private AI
+  Services endpoint's address once the platform knows it. They also admit the load
   balancer, and only it, to the frontend and to cert-manager's HTTP-01 solver: from the data
   networks of the Avi Service Engines that serve the cluster, which the platform reads from Avi.
   They hold allow rules only. NSX's tiers come before every native one, so a deny there would
@@ -138,9 +141,10 @@ Antrea evaluates the layers in this order, and the first rule that matches a flo
   writes them through NSX's API, for this cluster's Antrea container cluster, with groups that
   select the app's pods by namespace and label and the database, the model and the load balancer
   by address.
-- **The app's rules** allow DNS for every pod; adsb-sync to OpenSky by name, which the guardrails
-  cannot express because NSX's Antrea groups match namespaces, pods, services and addresses, not
-  domain names; and the api-server's status checks of adsb-sync and the frontend.
+- **The app's rules** allow DNS for every pod; adsb-sync to OpenSky and the `llm` pod to Docker
+  Hub by name, which the guardrails cannot express because NSX's Antrea groups match namespaces,
+  pods, services and addresses, not domain names; and the api-server's status checks of adsb-sync
+  and the frontend.
 - **The default deny** drops every other flow into or out of the namespace. It is a kustomize
   component that this overlay leaves out, and it is off until the app's traffic under the
   guardrails has been watched. The platform's Argo CD Application switches it on by naming it

@@ -27,6 +27,31 @@ spec:
         - protocol: TCP
           port: 443
 ---
+# The model's first start fetches it from Docker Hub (fetch-model.sh): a token from auth.docker.io,
+# then the blob from registry-1.docker.io, which redirects it to Docker's CDN. These are the pull
+# hosts on Docker's allowlist, by name for the same reason as OpenSky's.
+apiVersion: crd.antrea.io/v1beta1
+kind: NetworkPolicy
+metadata:
+  name: llm-to-docker-hub
+spec:
+  tier: application
+  priority: 10
+  appliedTo:
+    - podSelector:
+        matchLabels:
+          app: llm
+  egress:
+    - name: docker-hub
+      action: Allow
+      to:
+        - fqdn: auth.docker.io
+        - fqdn: registry-1.docker.io
+        - fqdn: production.cloudfront.docker.com
+      ports:
+        - protocol: TCP
+          port: 443
+---
 # Every pod finds its peers by name, and Antrea learns the addresses behind a domain-name rule
 # from the DNS answers it sees, so DNS stays open ahead of any default deny.
 apiVersion: crd.antrea.io/v1beta1
