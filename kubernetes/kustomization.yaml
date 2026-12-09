@@ -28,5 +28,8 @@ resources:
   - adsb-sync/configmap.yaml
   - adsb-sync/deployment.yaml
 
-commonLabels:
-  app.kubernetes.io/part-of: planespotter
+# On selectors too, as commonLabels put them: a Deployment's selector cannot change in place.
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: planespotter
+    includeSelectors: true
