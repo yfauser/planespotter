@@ -79,11 +79,11 @@ jsonpath='{.data.ca\.crt}' | base64 -d | openssl x509 -noout -ext keyUsage` prin
 Until Private AI Services can serve it, the model runs in this namespace: llama.cpp on CPU
 ([llm.yaml](llm.yaml)), the same server build and Qwen3 4B GGUF as docker-compose, on
 planespotter-01's `llm-pool` node (`best-effort-large`, four cores). `LLM_BASE_URL` in
-[services.yaml](services.yaml) points at it, and the first start fetches the 2.5 GB model into the
+[model.env](model.env) points at it, and the first start fetches the 2.5 GB model into the
 volume `llm-models`. The default deny ([default-deny/](default-deny/)) would stop that fetch and the
 app's calls to the model, so it stays off until the guardrails allow the `llm` tier.
 
-To move to a Private AI Services model endpoint, set `LLM_BASE_URL` to
+To move to a Private AI Services model endpoint, set `LLM_BASE_URL` in `model.env` to
 `https://<Private AI Services address>/api/v1/compatibility/openai/v1` and put an API token in the
 Secret `pais`, key `token`: a local account's `pais-sc-…` token, or a VCF Automation API token.
 The api-server verifies the model endpoint against its own bundle of public CAs. Then take
@@ -164,8 +164,8 @@ merge it, and Argo CD rolls the app out.
 
 ## Change the model or where it runs
 
-- **Another model.** Create another `ModelEndpoint` and set `LLM_MODEL` in `services.yaml` to its
+- **Another model.** Create another `ModelEndpoint` and set `LLM_MODEL` in `model.env` to its
   routing name. Private AI Services does not let an existing endpoint's fields change, so a new
   llama.cpp argument also means a new endpoint.
-- **Another server.** Set `LLM_BASE_URL` to any OpenAI-compatible endpoint and give the `pais`
+- **Another server.** Set `LLM_BASE_URL` in `model.env` to any OpenAI-compatible endpoint and give the `pais`
   Secret its token. The application does not change.

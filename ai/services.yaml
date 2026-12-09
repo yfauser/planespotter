@@ -1,5 +1,4 @@
-# Where the platform services are. The model is llama.cpp in this namespace (llm.yaml) until
-# Private AI Services serves it; ai/README.md says how to move.
+# Where the database is. The model's address is in model.env.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -12,7 +11,3 @@ data:
   # The PostgresCluster's databaseName, and the app's own user, which database-setup creates.
   DATABASE_NAME: planespotter
   DATABASE_USER: planespotter
-  # On Private AI Services: https://<its address>/api/v1/compatibility/openai/v1
-  LLM_BASE_URL: http://llm:8080/v1
-  # llm.yaml's --alias, and the routing name a PAIS model endpoint would take.
-  LLM_MODEL: qwen3-4b

@@ -20,6 +20,8 @@ spec:
           envFrom:
             - configMapRef:
                 name: api-server-config
+            - configMapRef:
+                name: llm-config
           env:
             - name: DATABASE_PASSWORD
               valueFrom:

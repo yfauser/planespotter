@@ -20,6 +20,9 @@ configMapGenerator:
 - name: llm-fetch-model
   files:
   - fetch-model.sh
+- name: llm-config
+  envs:
+  - model.env
 # Not default-deny/: a component, off until switched on, which the platform's Argo CD
 # Application then names, once the security admin's guardrails are in the cluster.
 # Pinned by digest, so the cluster runs exactly the images that were built. The lab builds them
@@ -124,7 +127,7 @@ patches:
         - {name: DATABASE_PORT, valueFrom: {configMapKeyRef: {name: api-server-config, key: DATABASE_PORT}}}
         - {name: REDIS_HOST, valueFrom: {configMapKeyRef: {name: api-server-config, key: REDIS_HOST}}}
         - {name: REDIS_PORT, valueFrom: {configMapKeyRef: {name: api-server-config, key: REDIS_PORT}}}
-        - {name: LLM_BASE_URL, valueFrom: {configMapKeyRef: {name: api-server-config, key: LLM_BASE_URL}}}
+        - {name: LLM_BASE_URL, valueFrom: {configMapKeyRef: {name: llm-config, key: LLM_BASE_URL}}}
 - target:
     kind: Deployment
     name: adsb-sync
@@ -134,7 +137,7 @@ patches:
       value:
         - {name: DATABASE_HOST, valueFrom: {configMapKeyRef: {name: api-server-config, key: DATABASE_HOST}}}
         - {name: DATABASE_PORT, valueFrom: {configMapKeyRef: {name: api-server-config, key: DATABASE_PORT}}}
-        - {name: LLM_BASE_URL, valueFrom: {configMapKeyRef: {name: api-server-config, key: LLM_BASE_URL}}}
+        - {name: LLM_BASE_URL, valueFrom: {configMapKeyRef: {name: llm-config, key: LLM_BASE_URL}}}
 # Anonymous OpenSky access is rate limited, and the upstream 30-second poll exhausts it: the
 # positions then expire and every "flying now" question finds nothing. These are
 # docker-compose's values, chosen for the same reason; a position can be 35 minutes old.
