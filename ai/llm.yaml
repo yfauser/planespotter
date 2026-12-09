@@ -1,0 +1,102 @@
+# The language model, until Private AI Services can serve it: llama.cpp on CPU in the app's own
+# namespace, the same server build and Qwen3 4B GGUF as docker-compose, so the app sees the
+# OpenAI-compatible API it will get from a PAIS model endpoint. ai/README.md says how to move.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: llm-models
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm
+  labels:
+    app: llm
+spec:
+  replicas: 1
+  # The model's volume mounts on one node at a time.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: llm
+  template:
+    metadata:
+      labels:
+        app: llm
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      # fetch-model.sh says why llama-server does not fetch the model itself.
+      initContainers:
+        - name: fetch-model
+          image: ghcr.io/ggml-org/llama.cpp:server-b12352
+          command: ["sh", "/scripts/fetch-model.sh"]
+          env:
+            - {name: MODEL_REPOSITORY, value: ai/qwen3}
+            - {name: MODEL_DIGEST, value: "sha256:4bbe1f2f8ebe69fad3be8e15d69f220b06448a9dd26f82d7d81cce88ebfc39fd"}
+            - {name: MODEL_DIR, value: /models}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: models, mountPath: /models}
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+      containers:
+        - name: llm
+          image: ghcr.io/ggml-org/llama.cpp:server-b12352
+          # docker-compose's flags. Four threads for the llm-pool node's four cores.
+          args: ["-m", "/models/model.gguf", "--alias", "qwen3-4b", "--reasoning", "off",
+                 "--ctx-size", "8192", "--parallel", "2", "--metrics", "--threads", "4",
+                 "--host", "0.0.0.0", "--port", "8080"]
+          ports:
+            - {name: http, containerPort: 8080}
+          # More than a best-effort-medium node can give, so the pod lands on the llm-pool node.
+          resources:
+            requests: {cpu: "3", memory: 6Gi}
+            limits: {memory: 12Gi}
+          # /health answers 503 while the model loads.
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 30
+            failureThreshold: 6
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: models, mountPath: /models, readOnly: true}
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: llm-models
+        - name: scripts
+          configMap:
+            name: llm-fetch-model
+            defaultMode: 0555
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm
+spec:
+  selector:
+    app: llm
+  ports:
+    - {name: http, port: 8080, targetPort: http}

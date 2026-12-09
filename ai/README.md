@@ -74,12 +74,21 @@ DSM's CA must carry a key usage: Python 3.13 refuses a CA certificate without on
 connect. In the Supervisor namespace, `kubectl get secret pg-planespotter -o
 jsonpath='{.data.ca\.crt}' | base64 -d | openssl x509 -noout -ext keyUsage` prints it.
 
-## Point it at the model
+## The model
 
-The AI features are off until `LLM_BASE_URL` in [services.yaml](services.yaml) is set to
-`https://<Private AI Services address>/api/v1/compatibility/openai/v1`. Put an API token in the
+Until Private AI Services can serve it, the model runs in this namespace: llama.cpp on CPU
+([llm.yaml](llm.yaml)), the same server build and Qwen3 4B GGUF as docker-compose, on
+planespotter-01's `llm-pool` node (`best-effort-large`, four cores). `LLM_BASE_URL` in
+[services.yaml](services.yaml) points at it, and the first start fetches the 2.5 GB model into the
+volume `llm-models`. The default deny ([default-deny/](default-deny/)) would stop that fetch and the
+app's calls to the model, so it stays off until the guardrails allow the `llm` tier.
+
+To move to a Private AI Services model endpoint, set `LLM_BASE_URL` to
+`https://<Private AI Services address>/api/v1/compatibility/openai/v1` and put an API token in the
 Secret `pais`, key `token`: a local account's `pais-sc-…` token, or a VCF Automation API token.
-The api-server verifies the model endpoint against its own bundle of public CAs.
+The api-server verifies the model endpoint against its own bundle of public CAs. Then take
+`llm.yaml` and its generator out of [kustomization.yaml](kustomization.yaml), and `llm-pool` out
+of the cluster.
 
 ## Deploy
 

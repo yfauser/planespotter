@@ -42,6 +42,19 @@ spec:
           metadata:
             annotations:
               run.tanzu.vmware.com/resolve-os-image: os-name=ubuntu,os-version=24.04
+        # The language model's node: llama.cpp on CPU wants four cores and memory sized to the
+        # model, which the app's workers do not have. The model's pod asks for more than a
+        # best-effort-medium node offers, so it is placed here without a label or taint.
+        - class: node-pool
+          name: llm-pool
+          replicas: 1
+          metadata:
+            annotations:
+              run.tanzu.vmware.com/resolve-os-image: os-name=ubuntu,os-version=24.04
+          variables:
+            overrides:
+              - name: vmClass
+                value: best-effort-large
     variables:
       - name: vmClass
         value: best-effort-medium
