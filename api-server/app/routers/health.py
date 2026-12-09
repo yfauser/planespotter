@@ -5,14 +5,17 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 import httpx
 from fastapi import APIRouter
+from pydantic import BaseModel
 from sqlalchemy import text
 from app.database import AsyncSessionLocal
 from app.services.redis_client import redis_client
+from app.services.antrea import Antrea
 from app.schemas.health import ServiceHealth, HealthCheckResponse
 from app.config import settings
 from app.metrics import SERVICE_UP, SERVICE_LATENCY
 
 router = APIRouter(tags=["health"])
+antrea = Antrea()
 
 def get_service_checks():
     checks = [
@@ -190,13 +193,16 @@ def model_address() -> tuple[str, int, str] | None:
     return url.hostname, url.port or (443 if secure else 80), "HTTPS" if secure else "HTTP"
 
 
-def connection(id: str, source: str, destination: str, port: int, protocol: str, policy: str,
-               result: dict) -> dict:
-    """One row of the connectivity matrix: a flow, the policy for it, and what its probe found."""
+def connection(id: str, source: str, destination: str, host: str, port: int, protocol: str,
+               policy: str, result: dict) -> dict:
+    """One row of the connectivity matrix: a flow, the policy for it, and what its probe found.
+    The pod it was probed from and the host it went to let Antrea be asked which rule decides it."""
     return {
         "id": id,
         "source": source,
+        "pod": socket.gethostname(),
         "destination": destination,
+        "host": host,
         "port": port,
         "protocol": protocol,
         "policy": policy,
@@ -251,8 +257,8 @@ async def connectivity_matrix():
         *(asyncio.to_thread(check_tcp_connection, host, port) for _, _, host, port, _, _ in flows)
     )
     connections = [
-        connection(id, "API Server", destination, port, protocol, policy, result)
-        for (id, destination, _, port, protocol, policy), result in zip(flows, results)
+        connection(id, "API Server", destination, host, port, protocol, policy, result)
+        for (id, destination, host, port, protocol, policy), result in zip(flows, results)
     ]
 
     # Fetch ADSB-Sync's own connectivity tests. It waits up to five seconds for OpenSky.
@@ -262,8 +268,8 @@ async def connectivity_matrix():
             adsb_connections = resp.json()
     except Exception:
         adsb_connections = [
-            {"id": "adsb-to-valkey", "source": "ADSB-Sync", "destination": "Valkey", "port": settings.redis_port, "protocol": "TCP", "policy": "allow", "status": "blocked", "latency_ms": 0, "error": "ADSB-Sync unreachable"},
-            {"id": "adsb-to-opensky", "source": "ADSB-Sync", "destination": "OpenSky Network", "port": 443, "protocol": "HTTPS", "policy": "allow", "status": "blocked", "latency_ms": 0, "error": "ADSB-Sync unreachable"},
+            {"id": "adsb-to-valkey", "source": "ADSB-Sync", "destination": "Valkey", "host": settings.redis_host, "port": settings.redis_port, "protocol": "TCP", "policy": "allow", "status": "blocked", "latency_ms": 0, "error": "ADSB-Sync unreachable"},
+            {"id": "adsb-to-opensky", "source": "ADSB-Sync", "destination": "OpenSky Network", "host": "opensky-network.org", "port": 443, "protocol": "HTTPS", "policy": "allow", "status": "blocked", "latency_ms": 0, "error": "ADSB-Sync unreachable"},
         ]
 
     connections.extend(adsb_connections)
@@ -273,3 +279,19 @@ async def connectivity_matrix():
         "summary": summarise(connections),
         "connections": connections,
     }
+
+
+class Flow(BaseModel):
+    """A probed flow: the pod it left and the host it went to."""
+
+    id: str
+    pod: str | None = None
+    host: str | None = None
+
+
+@router.post("/api/v1/connectivity/enforcement")
+async def connectivity_enforcement(flows: list[Flow]):
+    """Which rule decides each flow, as Antrea answers it, for the connectivity page."""
+    if not antrea.available():
+        return {"available": False, "reason": "Not running in Kubernetes", "flows": {}}
+    return {"available": True, "flows": await antrea.decide([f.model_dump() for f in flows])}

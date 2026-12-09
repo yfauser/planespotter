@@ -79,6 +79,27 @@ spec:
         - protocol: TCP
           port: 53
 ---
+# The api-server asks the Kubernetes API, and through it Antrea, which rule decides each flow of
+# the connectivity page. toServices matches the Service's cluster address, before Antrea's proxy
+# sends the connection on to the control plane.
+apiVersion: crd.antrea.io/v1beta1
+kind: NetworkPolicy
+metadata:
+  name: api-server-to-kubernetes-api
+spec:
+  tier: application
+  priority: 10
+  appliedTo:
+    - podSelector:
+        matchLabels:
+          app: api-server
+  egress:
+    - name: kubernetes-api
+      action: Allow
+      toServices:
+        - name: kubernetes
+          namespace: default
+---
 # The api-server's status page checks the frontend and adsb-sync, and its connectivity page asks
 # adsb-sync for adsb-sync's own probes, on the metrics port.
 apiVersion: crd.antrea.io/v1beta1

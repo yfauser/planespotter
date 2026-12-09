@@ -14,6 +14,8 @@ spec:
       # api-server setting that must be a number, and the api-server exits. It finds its peers
       # by DNS name.
       enableServiceLinks: false
+      # Its account asks Antrea which rule decides each flow (api-server-rbac.yaml).
+      serviceAccountName: api-server
       containers:
         - name: api-server
           # Replaces the manifests' list, which also read the deleted api-server-secret.

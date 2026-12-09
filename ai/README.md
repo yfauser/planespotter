@@ -121,6 +121,20 @@ connect, a denied one should be blocked. Its first row shows how your own reques
 the address of the last hop before the frontend, and the `X-Forwarded-For` and
 `X-Forwarded-Proto` headers the hops added.
 
+Each flow also names the rule that decides it, as Antrea answers. Antrea applies policy at each
+pod's own port on its node, so a flow between two pods meets the rules of both, whichever nodes they
+run on. For such a flow the api-server asks Antrea's `NetworkPolicyEvaluation` API (Antrea 2.0)
+which rule decides it, from the probing pod to a running pod behind the destination's Service, and
+reads that policy's tier: an `nsx-category-*` tier is a vDefend guardrail, which the page shows in
+its own column, `application` the app's rule, and `baseline` the default deny. The map above the
+table draws the same flows: solid allowed, dashed denied, coloured by verdict and badged with the
+deciding layer. A flow to an address or a name outside the cluster, such as the database or
+OpenSky, gets no rule: Antrea names rules only between pods. The api-server asks with its own
+service account, which may read Services, pods and Antrea's policies and create evaluations, and
+nothing else ([api-server-rbac.yaml](api-server-rbac.yaml)); the app's rule
+`api-server-to-kubernetes-api` lets it reach the Kubernetes API under the default deny. Outside
+Kubernetes the page says Antrea was not asked.
+
 The namespace's policy is in three layers, each with one owner, who writes it in their own tool.
 Antrea evaluates the layers in this order, and the first rule that matches a flow decides it:
 
@@ -143,8 +157,8 @@ Antrea evaluates the layers in this order, and the first rule that matches a flo
   by address.
 - **The app's rules** allow DNS for every pod; adsb-sync to OpenSky and the `llm` pod to Docker
   Hub by name, which the guardrails cannot express because NSX's Antrea groups match namespaces,
-  pods, services and addresses, not domain names; and the api-server's status checks of adsb-sync
-  and the frontend.
+  pods, services and addresses, not domain names; the api-server's status checks of adsb-sync
+  and the frontend; and the api-server to the Kubernetes API, for the connectivity page's rules.
 - **The default deny** drops every other flow into or out of the namespace. It is a kustomize
   component that this overlay leaves out, and it is off until the app's traffic under the
   guardrails has been watched. The platform's Argo CD Application switches it on by naming it

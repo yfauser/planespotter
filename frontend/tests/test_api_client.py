@@ -212,3 +212,42 @@ class TestAPIClientGetConnectivity:
             result = await client.get_connectivity()
 
             assert result is None
+
+
+class TestAPIClientGetEnforcement:
+    """Tests for APIClient.get_enforcement() method."""
+
+    @pytest.mark.asyncio
+    async def test_it_sends_each_flows_id_pod_and_host(self):
+        """Test only the id, the probing pod and the destination host go to the API server."""
+        mock_response = MagicMock()
+        mock_response.json.return_value = {"available": True, "flows": {}}
+        mock_response.raise_for_status = MagicMock()
+
+        with patch("httpx.AsyncClient") as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client.post.return_value = mock_response
+            mock_client_class.return_value.__aenter__.return_value = mock_client
+
+            client = APIClient()
+            client.base_url = "http://test-api:8080"
+            result = await client.get_enforcement([
+                {"id": "frontend-to-api", "pod": "frontend-abc", "host": "api-server", "port": 8000},
+                {"id": "adsb-to-valkey", "host": "valkey"},
+            ])
+
+        assert result == {"available": True, "flows": {}}
+        args, kwargs = mock_client.post.call_args
+        assert args[0] == "http://test-api:8080/api/v1/connectivity/enforcement"
+        assert kwargs["json"] == [{"id": "frontend-to-api", "pod": "frontend-abc", "host": "api-server"},
+                                  {"id": "adsb-to-valkey", "pod": None, "host": "valkey"}]
+
+    @pytest.mark.asyncio
+    async def test_a_failure_returns_none(self):
+        """Test the page renders without rules when the API server cannot say."""
+        with patch("httpx.AsyncClient") as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client.post.side_effect = httpx.ConnectError("Connection refused")
+            mock_client_class.return_value.__aenter__.return_value = mock_client
+            assert await APIClient().get_enforcement([{"id": "x"}]) is None
+

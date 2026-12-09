@@ -160,8 +160,11 @@ async def connectivity_page(request: Request):
     """Network connectivity visualization page for micro-segmentation demo."""
     matrix, own = await asyncio.gather(api_client.get_connectivity(), frontend_probes())
     connections = own + (matrix["connections"] if matrix else [])
+    enforcement = await api_client.get_enforcement(connections) if matrix else None
+    decided = (enforcement or {}).get("flows") or {}
     for connection in connections:
         connection["verdict"] = verdict(connection)
+        connection["enforcement"] = decided.get(connection["id"])
 
     # The request as it reached this pod. Behind a load balancer or ingress controller the peer
     # is that hop, not the browser; the browser's address survives only in X-Forwarded-For, and
@@ -177,8 +180,10 @@ async def connectivity_page(request: Request):
         "connectivity.html",
         {
             "connections": connections,
+            "by_id": {c["id"]: c for c in connections},
             "summary": summarise(connections),
             "api_reached": matrix is not None,
+            "enforcement": enforcement,
             "timestamp": matrix["timestamp"] if matrix else None,
             "arrival": arrival,
         },

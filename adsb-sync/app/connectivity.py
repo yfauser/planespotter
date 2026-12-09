@@ -59,7 +59,9 @@ def probe(id: str, destination: str, host: str, port: int, protocol: str, policy
     return {
         "id": id,
         "source": "ADSB-Sync",
+        "pod": socket.gethostname(),
         "destination": destination,
+        "host": host,
         "port": port,
         "protocol": protocol,
         "policy": policy,

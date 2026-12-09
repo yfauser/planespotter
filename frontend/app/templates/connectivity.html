@@ -3,6 +3,7 @@
 {% block title %}Planespotter - Network Connectivity{% endblock %}
 
 {% block content %}
+{% set layer_names = {"vdefend": "vDefend guardrail", "app": "App's rule", "default-deny": "Default deny", "none": "No rule"} %}
 <!-- Microservices Architecture -->
 <div class="card mb-4">
     <div class="card-header flex items-center">
@@ -11,16 +12,36 @@
     <div class="card-body">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
             <div class="lg:col-span-7">
+                {# Each probed flow drawn from its row: the colour is its verdict, as in the table,
+                   and a denied flow is dashed. The badge names the layer whose rule Antrea says
+                   decides it; the tooltip gives the rule. #}
+                {% set paths = [
+                    ("frontend-to-api", "M 360 57 L 432 57", 396, 57),
+                    ("api-to-model", "M 580 57 L 632 57", 606, 57),
+                    ("api-to-db", "M 470 85 L 182 150", 326, 117),
+                    ("api-to-valkey", "M 505 85 L 380 150", 442, 117),
+                    ("adsb-to-valkey", "M 490 182 L 446 182", 468, 182),
+                    ("adsb-to-opensky", "M 560 210 L 560 262", 560, 236),
+                    ("frontend-to-db", "M 240 85 L 195 150", 217, 117),
+                    ("frontend-to-valkey", "M 300 85 L 340 150", 320, 117),
+                    ("frontend-to-model", "M 300 30 C 320 4, 700 4, 718 28", 510, 11),
+                    ("api-to-opensky", "M 580 75 C 690 110, 690 280, 636 295", 673, 190),
+                    ("adsb-to-db", "M 515 210 C 470 258, 230 258, 175 214", 345, 246),
+                    ("adsb-to-model", "M 630 165 L 704 90", 667, 127),
+                ] %}
+                {% set letters = {"vdefend": "V", "app": "A", "default-deny": "D", "none": "–"} %}
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 340" fill="none" style="width: 100%;">
                   <defs>
                     <marker id="ah" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
                       <polygon points="0 0, 8 3, 0 6" fill="var(--ps-text-muted)"/>
                     </marker>
-                    <marker id="ah-blue" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
-                      <polygon points="0 0, 8 3, 0 6" fill="var(--ps-sky)"/>
+                    {% for colour in ["green", "amber", "red"] %}
+                    <marker id="ah-{{ colour }}" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+                      <polygon points="0 0, 8 3, 0 6" fill="var(--ps-{{ colour }})"/>
                     </marker>
+                    {% endfor %}
                   </defs>
-                  <!-- Row 1: Browser → Frontend → API Server -->
+                  <!-- Row 1: Browser → Frontend → API Server → Language model -->
                   <rect x="20" y="30" width="120" height="55" rx="8" fill="transparent" stroke="var(--ps-sky)" stroke-width="2"/>
                   <text x="80" y="55" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="var(--ps-text)">Browser</text>
                   <text x="80" y="70" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="var(--ps-text-muted)">Client</text>
@@ -28,19 +49,14 @@
                   <rect x="220" y="30" width="140" height="55" rx="8" fill="transparent" stroke="var(--ps-sky)" stroke-width="2"/>
                   <text x="290" y="55" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="var(--ps-text)">Frontend</text>
                   <text x="290" y="70" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="var(--ps-text-muted)">(FastAPI)</text>
-                  <line x1="360" y1="57" x2="430" y2="57" stroke="var(--ps-text-muted)" stroke-width="1.5" marker-end="url(#ah)"/>
                   <rect x="440" y="30" width="140" height="55" rx="8" fill="transparent" stroke="var(--ps-sky)" stroke-width="2"/>
                   <text x="510" y="55" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="var(--ps-text)">API Server</text>
                   <text x="510" y="70" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="var(--ps-text-muted)">(FastAPI)</text>
-                  <!-- API Server → Language model -->
-                  <line x1="580" y1="57" x2="630" y2="57" stroke="var(--ps-sky)" stroke-width="1.5" marker-end="url(#ah-blue)"/>
                   <rect x="640" y="30" width="160" height="55" rx="8" fill="transparent" stroke="var(--ps-sky)" stroke-width="2"/>
                   <text x="720" y="55" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="var(--ps-text)">Language model</text>
                   <text x="720" y="70" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="var(--ps-text-muted)">OpenAI API</text>
-                  <!-- API Server connections down -->
-                  <line x1="475" y1="85" x2="175" y2="150" stroke="var(--ps-sky)" stroke-width="1.5" marker-end="url(#ah-blue)"/>
-                  <line x1="510" y1="85" x2="370" y2="150" stroke="var(--ps-sky)" stroke-width="1.5" marker-end="url(#ah-blue)"/>
-                  <line x1="545" y1="85" x2="560" y2="150" stroke="var(--ps-sky)" stroke-width="1.5" marker-end="url(#ah-blue)"/>
+                  <!-- The API server's status checks of ADSB-Sync, which no row probes -->
+                  <line x1="545" y1="85" x2="560" y2="150" stroke="var(--ps-text-muted)" stroke-width="1" stroke-dasharray="2 3" marker-end="url(#ah)"/>
                   <!-- Row 2: PostgreSQL, Valkey, ADSB-Sync -->
                   <rect x="100" y="155" width="140" height="55" rx="8" fill="transparent" stroke="var(--ps-sky)" stroke-width="2"/>
                   <text x="170" y="180" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="var(--ps-text)">PostgreSQL</text>
@@ -51,15 +67,29 @@
                   <rect x="490" y="155" width="140" height="55" rx="8" fill="transparent" stroke="var(--ps-sky)" stroke-width="2"/>
                   <text x="560" y="180" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="var(--ps-text)">ADSB-Sync</text>
                   <text x="560" y="195" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="var(--ps-text-muted)">Service</text>
-                  <!-- ADSB-Sync → Valkey -->
-                  <line x1="490" y1="182" x2="440" y2="182" stroke="var(--ps-sky)" stroke-width="1.5" marker-end="url(#ah-blue)"/>
-                  <!-- ADSB-Sync → OpenSky -->
-                  <line x1="560" y1="210" x2="560" y2="265" stroke="var(--ps-text-muted)" stroke-width="1.5" marker-end="url(#ah)"/>
                   <!-- Row 3: OpenSky -->
                   <rect x="490" y="270" width="140" height="50" rx="8" fill="transparent" stroke="var(--ps-text-muted)" stroke-width="2" stroke-dasharray="6 3"/>
                   <text x="560" y="293" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="var(--ps-text)">OpenSky</text>
                   <text x="560" y="307" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="var(--ps-text-muted)">Network</text>
+                  {% for id, d, bx, by in paths if by_id.get(id) %}
+                  {% set c = by_id[id] %}
+                  {% set e = c.enforcement or {} %}
+                  {% set colour = {"as intended": "green", "not enforced": "amber"}.get(c.verdict, "red") %}
+                  <g>
+                    <title>{{ c.source }} → {{ c.destination }}: {{ "denied" if c.policy == "deny" else "allowed" }}, {{ "connected" if c.status == "connected" else "blocked" }}{% if e.layer %}. Antrea, pod to pod: {{ layer_names.get(e.layer, e.layer) }}{% if e.rule %} {{ e.rule }}{% endif %}{% if e.action %} ({{ e.action }}){% endif %}{% elif e.point %}. Antrea, {{ e.point }}: not evaluated{% endif %}</title>
+                    <path d="{{ d }}" stroke="var(--ps-{{ colour }})" stroke-width="{{ 2.5 if c.verdict == 'broken' else 1.5 }}"{% if c.policy == "deny" %} stroke-dasharray="5 4"{% endif %} marker-end="url(#ah-{{ colour }})"/>
+                    {% if e.layer %}
+                    <circle cx="{{ bx }}" cy="{{ by }}" r="8" fill="var(--ps-bg-card)" stroke="var(--ps-{{ colour }})" stroke-width="1.5"/>
+                    <text x="{{ bx }}" y="{{ by + 3.5 }}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" font-weight="700" fill="var(--ps-text)">{{ letters.get(e.layer, e.layer[:1] | upper) }}</text>
+                    {% endif %}
+                  </g>
+                  {% endfor %}
                 </svg>
+                <p class="text-[var(--ps-text-muted)] mb-0" style="font-size: 0.8rem;">
+                    Solid: allowed. Dashed: denied. Green as intended, amber not enforced, red broken.
+                    Antrea decides each flow between pods: <strong>V</strong> a vDefend guardrail from NSX,
+                    <strong>A</strong> the app's own rule, <strong>D</strong> the default deny, <strong>–</strong> no rule.
+                </p>
             </div>
             <div class="lg:col-span-5">
                 <h6 class="mb-3 text-[var(--ps-sky)]">
@@ -103,16 +133,20 @@
     </div>
     <div class="card-body">
         <p>Each flow is probed from the pod it starts in and judged against its policy: an allowed
-        flow should connect, and a denied flow should be blocked.</p>
+        flow should connect, and a denied flow should be blocked. Antrea enforces the rules at each
+        pod's own port on its node, so a flow between two pods is decided pod to pod, whichever
+        nodes they run on, and <strong>Enforced by</strong> names the rule Antrea says decides it:
+        a <strong>vDefend</strong> guardrail the security admin writes in NSX, the app's own rule,
+        or the platform's default deny.</p>
         <ol class="list-decimal list-inside space-y-2 mb-0">
             <li>
                 <strong>Baseline:</strong> with no policy in place, allowed flows show <span class="badge bg-success">As intended</span> and denied flows show <span class="badge bg-warning">Not enforced</span>
             </li>
             <li>
-                <strong>Apply the micro-segmentation policy:</strong> the denied flows turn <span class="badge bg-success">As intended</span>
+                <strong>Apply the micro-segmentation policy:</strong> the vDefend guardrails and the default deny. The denied flows turn <span class="badge bg-success">As intended</span>, each decided by the default deny
             </li>
             <li>
-                <strong>Block an allowed flow,</strong> such as API Server to Language model: it shows <span class="badge bg-danger">Broken</span>, and Ask Planespotter stops answering
+                <strong>Block an allowed flow</strong> by disabling its vDefend rule in NSX, such as API Server to Language model: it shows <span class="badge bg-danger">Broken</span>, decided by the default deny, and Ask Planespotter stops answering
             </li>
             <li>
                 <strong>Remove that rule</strong> and test again to restore the flow
@@ -126,6 +160,13 @@
     <i class="bi bi-exclamation-triangle mr-2"></i>
     The API server could not be reached, so its flows and ADSB-Sync's were not tested.
 </div>
+{% elif not enforcement %}
+<div class="alert alert-warning flex items-center mb-4">
+    <i class="bi bi-exclamation-triangle mr-2"></i>
+    The API server could not say which rules decide the flows.
+</div>
+{% elif not enforcement.available %}
+<p class="text-[var(--ps-text-muted)] mb-4">Antrea was not asked which rules decide the flows: {{ enforcement.reason }}.</p>
 {% endif %}
 
 <!-- Connection Details Table -->
@@ -189,9 +230,10 @@
                     <th></th>
                     <th>Destination</th>
                     <th>Port</th>
-                    <th>Protocol</th>
                     <th>Policy</th>
                     <th>Observed</th>
+                    <th>Enforced by</th>
+                    <th>vDefend rule</th>
                     <th>Latency</th>
                     <th>Details</th>
                 </tr>
@@ -207,10 +249,11 @@
                     <td><i class="bi bi-person mr-2"></i>Your browser</td>
                     <td><i class="bi bi-arrow-right" style="color: var(--ps-green);"></i></td>
                     <td><i class="bi bi-window mr-2"></i>Frontend</td>
-                    <td><code>8080</code></td>
-                    <td>HTTP</td>
+                    <td><code>8080</code> <small class="text-[var(--ps-text-muted)]">HTTP</small></td>
                     <td>Allow</td>
                     <td>Connected</td>
+                    <td><small class="text-[var(--ps-text-muted)]">Through the load balancer, not pod to pod</small></td>
+                    <td><span class="text-[var(--ps-text-muted)]">-</span></td>
                     <td><span class="text-[var(--ps-text-muted)]">-</span></td>
                     <td>
                         <small class="text-[var(--ps-text-muted)]">
@@ -262,10 +305,33 @@
                         {% endif %}
                         {{ conn.destination }}
                     </td>
-                    <td><code>{{ conn.port }}</code></td>
-                    <td>{{ conn.protocol }}</td>
+                    <td><code>{{ conn.port }}</code> <small class="text-[var(--ps-text-muted)]">{{ conn.protocol }}</small></td>
                     <td>{{ 'Deny' if conn.policy == 'deny' else 'Allow' }}</td>
                     <td>{{ 'Connected' if conn.status == 'connected' else 'Blocked' }}</td>
+                    {% set e = conn.enforcement %}
+                    <td>
+                        {% if e and e.error %}
+                        <small class="text-[var(--ps-red)]">{{ e.error }}</small>
+                        {% elif e and e.layer %}
+                        <i class="bi bi-diagram-2 mr-1"></i>Antrea, pod to pod
+                        <small class="block text-[var(--ps-text-muted)]">
+                            {{ layer_names.get(e.layer, e.layer) }}{% if e.layer not in ("vdefend", "none") and e.policy %}: <code>{{ e.policy }}</code>{% endif %}{% if e.action %}, {{ e.action }}{% endif %}
+                        </small>
+                        {% elif e and e.point %}
+                        <i class="bi bi-box-arrow-right mr-1"></i>Antrea, {{ e.point }}
+                        <small class="block text-[var(--ps-text-muted)]">Not evaluated: Antrea names rules for pod-to-pod flows</small>
+                        {% else %}
+                        <span class="text-[var(--ps-text-muted)]">-</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if e and e.layer == 'vdefend' %}
+                        <code>{{ e.rule or ('rule ' ~ e.rule_index) }}</code>
+                        <small class="block text-[var(--ps-text-muted)]">{{ e.action }}, {{ e.tier }}</small>
+                        {% else %}
+                        <span class="text-[var(--ps-text-muted)]">-</span>
+                        {% endif %}
+                    </td>
                     <td>
                         {% if conn.status == 'connected' %}
                         <span class="text-[var(--ps-green)]">{{ conn.latency_ms }} ms</span>

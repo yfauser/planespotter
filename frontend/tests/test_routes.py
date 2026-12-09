@@ -242,6 +242,63 @@ class TestConnectivityPage:
         assert "1 Not enforced" in response.text
         assert "Allowed flows are blocked: the app is broken" in response.text
 
+    def test_each_flow_shows_the_rule_antrea_says_decides_it(self, client, mock_api_client):
+        """Test a vDefend guardrail, the default deny, a flow to an address and a refusal each show."""
+        mock_api_client.get_connectivity.return_value = {
+            "timestamp": "2026-12-09T00:00:00Z",
+            "summary": {},
+            "connections": [
+                _row("api-to-model", "API Server", "Language model", "allow", "connected"),
+                _row("adsb-to-model", "ADSB-Sync", "Language model", "deny", "blocked"),
+                _row("api-to-db", "API Server", "PostgreSQL", "allow", "connected"),
+                _row("api-to-valkey", "API Server", "Valkey", "allow", "connected"),
+            ],
+        }
+        mock_api_client.get_enforcement.return_value = {"available": True, "flows": {
+            "api-to-model": {"point": "pod to pod", "layer": "vdefend", "tier": "nsx-category-application",
+                             "policy": "a1b2c3", "rule": "llm-out", "rule_index": 0, "action": "Allow"},
+            "adsb-to-model": {"point": "pod to pod", "layer": "default-deny", "tier": "baseline",
+                              "policy": "planespotter-ai-default-deny", "rule": "default-deny-egress",
+                              "rule_index": 0, "action": "Drop"},
+            "api-to-db": {"point": "pod to address"},
+            "api-to-valkey": {"error": "POST /apis/controlplane.antrea.io/v1beta2/networkpolicyevaluation: HTTP 403"},
+        }}
+
+        with patch("app.routers.pages.api_client", mock_api_client), \
+             patch("app.routers.pages.frontend_probes", AsyncMock(return_value=[])):
+            html = client.get("/connectivity").text
+
+        assert "<code>llm-out</code>" in html
+        assert "Allow, nsx-category-application" in html
+        assert "Default deny: <code>planespotter-ai-default-deny</code>, Drop" in html
+        assert "Antrea, pod to address" in html
+        assert "HTTP 403" in html
+        # The map draws the denied flow dashed in the verdict's colour, badged by its layer.
+        assert 'stroke="var(--ps-green)" stroke-width="1.5" stroke-dasharray="5 4"' in html
+        assert "ADSB-Sync → Language model: denied, blocked. Antrea, pod to pod: Default deny default-deny-egress (Drop)" in html
+        assert ">V</text>" in html and ">D</text>" in html
+        sent = mock_api_client.get_enforcement.call_args.args[0]
+        assert [c["id"] for c in sent] == ["api-to-model", "adsb-to-model", "api-to-db", "api-to-valkey"]
+
+    def test_the_page_says_when_antrea_was_not_asked(self, client, mock_api_client):
+        """Test outside Kubernetes the page says why no rule is named, and when the API cannot say."""
+        mock_api_client.get_connectivity.return_value = {
+            "timestamp": "2026-12-09T00:00:00Z", "summary": {},
+            "connections": [_row("api-to-db", "API Server", "PostgreSQL", "allow", "connected")],
+        }
+        mock_api_client.get_enforcement.return_value = {
+            "available": False, "reason": "Not running in Kubernetes", "flows": {}}
+        with patch("app.routers.pages.api_client", mock_api_client), \
+             patch("app.routers.pages.frontend_probes", AsyncMock(return_value=[])):
+            html = client.get("/connectivity").text
+        assert "Antrea was not asked which rules decide the flows: Not running in Kubernetes." in html
+
+        mock_api_client.get_enforcement.return_value = None
+        with patch("app.routers.pages.api_client", mock_api_client), \
+             patch("app.routers.pages.frontend_probes", AsyncMock(return_value=[])):
+            html = client.get("/connectivity").text
+        assert "The API server could not say which rules decide the flows." in html
+
     def test_the_request_shows_how_it_arrived(self, client, mock_api_client):
         """Test the page shows the forwarded headers a load balancer or ingress added."""
         with patch("app.routers.pages.api_client", mock_api_client), \

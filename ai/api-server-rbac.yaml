@@ -1,0 +1,60 @@
+# What the api-server may ask, for the connectivity page to name the rule that decides each flow:
+# its namespace's Services and pods, to find a pod behind each destination; Antrea's
+# NetworkPolicyEvaluation, which names the deciding rule between two pods; and the tier of that
+# rule's policy, which says whether it is a vDefend guardrail, the app's own or the default deny.
+# It reads and evaluates only; it changes nothing.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: api-server
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: api-server-policy-reader
+rules:
+  - apiGroups: [""]
+    resources: [services, pods]
+    verbs: [get, list]
+  - apiGroups: [crd.antrea.io]
+    resources: [networkpolicies]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: api-server-policy-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: api-server-policy-reader
+subjects:
+  - kind: ServiceAccount
+    name: api-server
+---
+# Cluster-wide because the policies that decide the namespace's flows are: NSX pushes the
+# guardrails as ClusterNetworkPolicies, and the default deny is one.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: planespotter-ai-policy-reader
+rules:
+  - apiGroups: [controlplane.antrea.io]
+    resources: [networkpolicyevaluation]
+    verbs: [create]
+  - apiGroups: [crd.antrea.io]
+    resources: [clusternetworkpolicies]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: planespotter-ai-policy-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: planespotter-ai-policy-reader
+subjects:
+  - kind: ServiceAccount
+    name: api-server
+    namespace: planespotter-ai

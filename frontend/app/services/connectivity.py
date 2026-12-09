@@ -1,6 +1,7 @@
 """The frontend's own rows of the connectivity page, probed from this pod: the one flow it
 needs, to the API server, and the flows a micro-segmentation policy should deny it."""
 import asyncio
+import socket
 import time
 from urllib.parse import urlsplit
 from app.config import settings
@@ -28,7 +29,9 @@ async def probe(id: str, destination: str, host: str, port: int, protocol: str, 
     return {
         "id": id,
         "source": "Frontend",
+        "pod": socket.gethostname(),
         "destination": destination,
+        "host": host,
         "port": port,
         "protocol": protocol,
         "policy": policy,

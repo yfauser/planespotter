@@ -16,6 +16,7 @@ resources:
 - ingress.yaml
 - antrea-policy.yaml
 - llm.yaml
+- api-server-rbac.yaml
 configMapGenerator:
 - name: llm-fetch-model
   files:
